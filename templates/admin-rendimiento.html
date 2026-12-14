@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Rendimiento de los barberos de Corte Fino.">
+  <title>Rendimiento de barberos | Corte Fino</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div><a class="brand" href="{{ url_for('index') }}">Corte Fino</a><p class="side-sub">Panel de administración</p></div>
+    <nav class="menu" aria-label="Secciones"><a href="{{ url_for('admin') }}#servicios">Servicios</a><a href="{{ url_for('admin') }}#barberos">Barberos</a><a href="{{ url_for('admin') }}#usuarios">Usuarios</a><a class="activo" aria-current="page" href="{{ url_for('admin_rendimiento') }}">Rendimiento</a></nav>
+    <div class="side-foot"><span>Hola, {{ session.get('nombre', 'Administrador') }}</span><a href="{{ url_for('index') }}" class="logout">Ver el sitio</a><a href="{{ url_for('logout') }}" class="logout">Cerrar sesión</a></div>
+  </aside>
+  <main class="main">
+    <header class="vista-head"><div><h1>Rendimiento de barberos</h1><p class="lead">Cómo va cada barbero con sus citas y cuánto ha atendido.</p></div></header>
+
+    <p class="filtros">
+      {% for clave, p in periodos %}<a class="btn {{ '' if clave == periodo else 'btn-ghost' }}" href="{{ url_for('admin_rendimiento') }}?periodo={{ clave }}">{{ p.etiqueta }}</a>{% endfor %}
+    </p>
+    <p class="count">Periodo: {{ periodos[periodo].etiqueta }}. El dinero cuenta solo las citas completadas.</p>
+
+    <ul class="kpis">
+      <li><span class="kpi-valor">{{ totales.total }}</span><span class="kpi-etiqueta">Citas</span></li>
+      <li><span class="kpi-valor">{{ totales.completadas }}</span><span class="kpi-etiqueta">Completadas</span></li>
+      <li><span class="kpi-valor">{{ totales.pendientes }}</span><span class="kpi-etiqueta">Por atender</span></li>
+      <li><span class="kpi-valor">{{ totales.canceladas }}</span><span class="kpi-etiqueta">Canceladas</span></li>
+      <li><span class="kpi-valor">${{ totales.ingresos|pesos }}</span><span class="kpi-etiqueta">Ingresos</span></li>
+    </ul>
+
+    <div class="tabla-wrap"><table class="tabla">
+      <thead><tr><th>Barbero</th><th>Citas</th><th>Completadas</th><th>Por atender</th><th>Sin marcar</th><th>Canceladas</th><th>% completadas</th><th>Ingresos</th><th>Detalle</th></tr></thead>
+      <tbody>{% for r in resumen %}
+        <tr{% if elegido and elegido.id == r.id %} class="fila-elegida"{% endif %}>
+          <td data-label="Barbero"><strong>{{ r.nombre }} {{ r.apellido }}</strong>{% if not r.activo %} <span class="badge off">Inactivo</span>{% endif %}</td>
+          <td data-label="Citas">{{ r.total }}</td>
+          <td data-label="Completadas">{{ r.completadas }}</td>
+          <td data-label="Por atender">{{ r.pendientes }}</td>
+          <td data-label="Sin marcar">{% if r.sin_marcar %}<span class="badge alerta" title="Citas cuya hora ya pasó y siguen sin marcarse como completadas">{{ r.sin_marcar }}</span>{% else %}0{% endif %}</td>
+          <td data-label="Canceladas">{{ r.canceladas }}</td>
+          <td data-label="% completadas">{{ r.porcentaje }}%</td>
+          <td data-label="Ingresos" class="precio">${{ r.ingresos|pesos }}</td>
+          <td class="td-acc"><a class="link" href="{{ url_for('admin_rendimiento') }}?periodo={{ periodo }}&barbero={{ r.id }}#detalle">Ver citas</a></td>
+        </tr>
+      {% else %}<tr><td colspan="9">Todavía no hay barberos.</td></tr>{% endfor %}</tbody>
+    </table></div>
+
+    {% if elegido %}
+    <section id="detalle" class="detalle-barbero">
+      <h2>Citas de {{ elegido.nombre }} {{ elegido.apellido }} <small>{{ periodos[periodo].etiqueta }}</small></h2>
+      <div class="tabla-wrap"><table class="tabla">
+        <thead><tr><th>Fecha</th><th>Hora</th><th>Cliente</th><th>Servicio</th><th>Estado</th><th>Precio</th></tr></thead>
+        <tbody>{% for c in citas %}
+          <tr>
+            <td data-label="Fecha">{{ c.inicio|fecha }}</td>
+            <td data-label="Hora">{{ c.inicio|hora12 }}</td>
+            <td data-label="Cliente">{{ c.cliente }} {{ c.cliente_apellido }}</td>
+            <td data-label="Servicio">{{ c.servicio }}</td>
+            <td data-label="Estado"><span class="badge {{ 'on' if c.estado == 'completada' else ('alerta' if c.sin_marcar else 'off') }}">{{ 'Sin marcar' if c.sin_marcar else c.estado|capitalize }}</span></td>
+            <td data-label="Precio" class="precio">${{ c.precio_cobrado|pesos }}</td>
+          </tr>
+        {% else %}<tr><td colspan="6">No hay citas en este periodo.</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% if citas|length == 200 %}<p class="count">Se muestran las 200 citas más recientes.</p>{% endif %}
+    </section>
+    {% endif %}
+  </main>
+</div>
+</body>
+</html>

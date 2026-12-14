@@ -425,3 +425,14 @@ input[type="file"] { width: 100%; padding: .6rem; color: var(--gris); background
 .tabla .link:hover { border-color: var(--dorado); background: rgba(184, 151, 90, 0.12); text-decoration: none; }
 .tabla .link.peligro { border-color: var(--rojo); }
 .tabla .link.peligro:hover { background: rgba(214, 120, 110, 0.15); border-color: #e4938a; }
+/* ---------- Rendimiento de barberos ---------- */
+.menu a.activo { color: var(--dorado); border-left-color: var(--dorado); background: rgba(184, 151, 90, 0.1); font-weight: 700; }
+.filtros { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 0.75rem; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; margin: 0 0 1.5rem; padding: 0; list-style: none; }
+.kpis li { padding: 1rem 1.1rem; background: var(--carbon); border: 1px solid var(--linea); border-radius: var(--radio); }
+.kpi-valor { display: block; font-size: 1.7rem; font-weight: 600; line-height: 1.15; }
+.kpi-etiqueta { font-size: 0.85rem; color: var(--gris); }
+.badge.alerta { color: #e4938a; border-color: #e4938a; }
+.fila-elegida td { background: rgba(184, 151, 90, 0.08); }
+.detalle-barbero h2 { margin: 0 0 0.75rem; font-size: 1.3rem; }
+.detalle-barbero h2 small { font-size: 0.85rem; font-weight: 400; color: var(--gris); margin-left: 0.5rem; }

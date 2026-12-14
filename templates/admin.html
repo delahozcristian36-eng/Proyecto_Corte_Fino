@@ -11,7 +11,7 @@
 <div class="app">
   <aside class="side">
     <div><a class="brand" href="{{ url_for('index') }}">Corte Fino</a><p class="side-sub">Panel de administración</p></div>
-    <nav class="menu" aria-label="Secciones"><a href="#servicios">Servicios</a><a href="#barberos">Barberos</a><a href="#usuarios">Usuarios</a></nav>
+    <nav class="menu" aria-label="Secciones"><a href="#servicios">Servicios</a><a href="#barberos">Barberos</a><a href="#usuarios">Usuarios</a><a href="{{ url_for('admin_rendimiento') }}">Rendimiento</a></nav>
     <div class="side-foot"><span>Hola, {{ session.get('nombre', 'Administrador') }}</span><a href="{{ url_for('index') }}" class="logout">Ver el sitio</a><a href="{{ url_for('logout') }}" class="logout">Cerrar sesión</a></div>
   </aside>
   <main class="main">

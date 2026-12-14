@@ -52,6 +52,7 @@ const RUTAS = {
   olvide_contrasena: "/olvide-contrasena",
   restablecer_contrasena: "/restablecer-contrasena",
   admin: "/admin",
+  admin_rendimiento: "/admin/rendimiento",
   guardar_servicio: "/admin/servicios/guardar",
   estado_servicio: "/admin/servicios/:servicio_id/estado",
   guardar_barbero: "/admin/barberos/guardar",
@@ -862,6 +863,64 @@ function guardarArchivoImagen(archivo) {
   fs.writeFileSync(path.join(carpeta, nombre), archivo.buffer);
   return nombre;
 }
+
+// ---------- Rendimiento de los barberos (solo el administrador) ----------
+// Las fechas de la base de datos están en hora de Colombia y la conexión también (SET time_zone), por eso CURDATE() y NOW() sirven.
+const PERIODOS = {
+  hoy:    { etiqueta: "Hoy",              sql: "DATE(c.inicio) = CURDATE()" },
+  semana: { etiqueta: "Últimos 7 días",   sql: "c.inicio >= CURDATE() - INTERVAL 6 DAY AND c.inicio < CURDATE() + INTERVAL 1 DAY" },
+  mes:    { etiqueta: "Este mes",         sql: "c.inicio >= DATE_FORMAT(CURDATE(), '%Y-%m-01') AND c.inicio < DATE_FORMAT(CURDATE(), '%Y-%m-01') + INTERVAL 1 MONTH" },
+  todo:   { etiqueta: "Todo el tiempo",   sql: "1 = 1" },
+};
+
+app.get(RUTAS.admin_rendimiento, requiereRol("admin"), ah(async (req, res) => {
+  const periodo = PERIODOS[req.query.periodo] ? String(req.query.periodo) : "mes";
+  const condicion = PERIODOS[periodo].sql;   // texto fijo del código: no viene del usuario
+  const filas = await consultar(
+    `SELECT b.id, u.nombre, u.apellido, b.activo,
+            COUNT(c.id)                                                      AS total,
+            COALESCE(SUM(c.estado = 'completada'), 0)                        AS completadas,
+            COALESCE(SUM(c.estado = 'confirmada'), 0)                        AS pendientes,
+            COALESCE(SUM(c.estado = 'confirmada' AND c.inicio < NOW()), 0)   AS sin_marcar,
+            COALESCE(SUM(c.estado = 'cancelada'), 0)                         AS canceladas,
+            COALESCE(SUM(CASE WHEN c.estado = 'completada' THEN c.precio_cobrado END), 0) AS ingresos
+     FROM barbero b
+     JOIN usuario u ON u.id = b.usuario_id
+     LEFT JOIN cita c ON c.barbero_id = b.id AND (${condicion})
+     WHERE u.rol = 'barbero'
+     GROUP BY b.id, u.nombre, u.apellido, b.activo
+     ORDER BY u.nombre, u.apellido`
+  );
+  const resumen = filas.map((f) => ({
+    ...f,
+    total: Number(f.total), completadas: Number(f.completadas), pendientes: Number(f.pendientes),
+    sin_marcar: Number(f.sin_marcar), canceladas: Number(f.canceladas), ingresos: Number(f.ingresos),
+  }));
+  for (const r of resumen) r.porcentaje = r.total ? Math.round((r.completadas / r.total) * 100) : 0;
+  const totales = resumen.reduce((t, r) => {
+    for (const k of ["total", "completadas", "pendientes", "sin_marcar", "canceladas", "ingresos"]) t[k] += r[k];
+    return t;
+  }, { total: 0, completadas: 0, pendientes: 0, sin_marcar: 0, canceladas: 0, ingresos: 0 });
+
+  // Detalle de un barbero: sus citas del periodo (las más recientes primero)
+  const barberoId = Number.parseInt(req.query.barbero, 10);
+  const elegido = resumen.find((r) => r.id === barberoId) || null;
+  let citas = [];
+  if (elegido) {
+    citas = await consultar(
+      `SELECT c.id, c.inicio, c.estado, c.precio_cobrado, s.nombre AS servicio,
+              u.nombre AS cliente, u.apellido AS cliente_apellido,
+              (c.estado = 'confirmada' AND c.inicio < NOW()) AS sin_marcar
+       FROM cita c
+       JOIN servicio s ON s.id = c.servicio_id
+       JOIN usuario u ON u.id = c.cliente_id
+       WHERE c.barbero_id = ? AND (${condicion})
+       ORDER BY c.inicio DESC LIMIT 200`,
+      [elegido.id]
+    );
+  }
+  res.render("admin-rendimiento.html", { resumen, totales, periodo, periodos: PERIODOS, elegido, citas });
+}));
 
 app.get(RUTAS.admin, requiereRol("admin"), ah(async (req, res) => {
   const servicios = await consultar(
