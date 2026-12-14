@@ -17,12 +17,12 @@ const SERVICIOS = [
 const USUARIOS = [
   // Solo el administrador. Los barberos los creas tú desde el panel (Barberos > Nuevo barbero).
   // [nombre, apellido, correo, teléfono, rol, especialidad, servicios que ofrece]
-  ["Administrador", "Corte Fino", "admin@cortefino.com", "300 000 0000", "admin", null, []],
+  ["Administrador", "Corte Fino", (process.env.ADMIN_CORREO || "admin@cortefino.com").trim().toLowerCase(), "300 000 0000", "admin", null, []],
 ];
 
 async function main() {
   const clave = process.argv[2] || process.env.ADMIN_PASSWORD || crypto.randomBytes(9).toString("base64url");
-  if (clave.length < 8) throw new Error("La contraseña debe tener al menos 8 caracteres.");
+  if (clave.length < 8 || Buffer.byteLength(clave, "utf8") > 72) throw new Error("La contraseña debe tener entre 8 y 72 caracteres.");
   const hash = await bcrypt.hash(clave, 10);
   const creados = [];
 

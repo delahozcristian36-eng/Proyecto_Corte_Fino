@@ -1,427 +1,505 @@
-:root {
-  --negro: #0f0f0f;        /* fondo principal */
-  --carbon: #161616;       /* tablas, formularios */
-  --profundo: #0a0a0a;     /* barra lateral */
-  --marfil: #f1ece4;       /* títulos y texto principal */
-  --gris: #a8a39b;         /* texto secundario */
-  --dorado: #b8975a;       /* botones, detalles, precios, logo */
-  --dorado-claro: #cdb07a; /* hover */
-  --rojo: #d9776b;         /* solo para eliminar */
-  --linea: rgba(241, 236, 228, 0.14);
-  --radio: 8px;
+/* CORTE FINO - agenda del barbero (agenda-barbero.html). Usa también css/site.css */
+
+.agenda {
+  padding: 3.5rem var(--margen) 5rem;
 }
 
-* { box-sizing: border-box; margin: 0; }
-
-body {
-  background: var(--negro);
-  color: var(--marfil);
-  font-family: 'Inter', system-ui, sans-serif;
-  line-height: 1.5;
+.agenda-cabecera {
+  max-width: 1100px;
+  margin: 0 auto 3rem;
 }
 
-.sr {
-  position: absolute;
-  width: 1px; height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* Estructura */
-.app { display: grid; grid-template-columns: 250px 1fr; min-height: 100vh; }
-
-.side {
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 2rem;
-  padding: 1.8rem 1.4rem;
-  background: var(--profundo);
-  border-right: 1px solid var(--linea);
-}
-
-.brand {
-  font-family: 'Cormorant Garamond', Georgia, serif;
-  font-size: 1.9rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  color: var(--dorado);
-  text-decoration: none;
-}
-.side-sub { color: var(--gris); font-size: 0.88rem; margin-top: 0.1rem; }
-
-.menu { display: grid; gap: 0.3rem; align-content: start; flex: 1; }
-
-.menu button {
-  font: inherit;
-  text-align: left;
-  color: var(--gris);
-  background: none;
-  border: 0;
-  border-left: 3px solid transparent;
-  border-radius: 0 var(--radio) var(--radio) 0;
-  padding: 0.7rem 1rem;
-  cursor: pointer;
-  transition: color 0.15s, background 0.15s;
-}
-.menu button:hover { color: var(--marfil); background: rgba(241, 236, 228, 0.05); }
-.menu button[aria-current="page"] {
-  color: var(--dorado);
-  border-left-color: var(--dorado);
-  background: rgba(184, 151, 90, 0.1);
-  font-weight: 700;
-}
-
-.side-foot {
-  display: grid;
-  gap: 0.2rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--linea);
-  font-size: 0.9rem;
-  color: var(--gris);
-}
-.logout { color: var(--dorado); text-decoration: none; }
-.logout:hover { color: var(--dorado-claro); text-decoration: underline; }
-
-.main { padding: clamp(1.5rem, 4vw, 3rem); min-width: 0; }
-
-.vista-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 1rem;
-  flex-wrap: wrap;
-  margin-bottom: 1.5rem;
-}
-
-h1 {
-  font-family: 'Cormorant Garamond', Georgia, serif;
-  font-weight: 500;
-  font-size: clamp(2.2rem, 5vw, 3.2rem);
+.agenda-titulo {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-weight: 400;
+  font-size: clamp(2.6rem, 5vw, 3.8rem);
   line-height: 1.05;
 }
-.lead { color: var(--gris); margin-top: 0.3rem; }
-.count { color: var(--gris); font-size: 0.9rem; margin-bottom: 0.8rem; }
-.muted { color: #6d6a65; }
 
-/* Botones */
-.btn {
-  font: inherit;
-  font-weight: 700;
-  color: var(--negro);
-  background: var(--dorado);
-  border: 1px solid var(--dorado);
-  border-radius: var(--radio);
-  padding: 0.7rem 1.3rem;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+.agenda-intro {
+  max-width: 52ch;
+  margin: 1.1rem 0 0;
+  color: var(--texto-suave);
 }
-.btn:hover { background: var(--dorado-claro); border-color: var(--dorado-claro); }
-.btn:active { transform: scale(0.98); }
 
-.btn-ghost { color: var(--marfil); background: transparent; border-color: var(--linea); }
-.btn-ghost:hover { background: transparent; border-color: var(--dorado); }
+.panel {
+  max-width: 1100px;
+  margin-inline: auto;
+}
 
-.btn-peligro { background: var(--rojo); border-color: var(--rojo); }
-.btn-peligro:hover { background: #e4938a; border-color: #e4938a; }
+/* ---------- Día y barbero ---------- */
+.barra-dia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  margin-bottom: 1.75rem;
+}
 
-.link {
-  font: inherit;
+.dia-actual {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-size: 1.7rem;
+  font-weight: 500;
+}
+
+.barbero-activo {
+  margin: 0;
   font-size: 0.9rem;
+  color: var(--texto-suave);
+}
+
+.barbero-activo strong {
   color: var(--dorado);
-  background: none;
-  border: 0;
-  padding: 0.25rem 0.1rem;
-  cursor: pointer;
-}
-.link:hover { color: var(--dorado-claro); text-decoration: underline; }
-.link.peligro { color: var(--rojo); }
-.link.peligro:hover { color: #e4938a; }
-
-:is(button, input, select, a):focus-visible {
-  outline: 3px solid var(--marfil);
-  outline-offset: 2px;
+  font-weight: 600;
 }
 
-/* Tabla */
-.tabla {
-  width: 100%;
-  border-collapse: collapse;
-  background: var(--carbon);
+/* ---------- Resumen del día ---------- */
+.resumen {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 0 0 2.5rem;
+  padding: 0;
+  list-style: none;
   border: 1px solid var(--linea);
-  border-radius: 12px;
+  border-radius: 3px;
+}
+
+.resumen-item {
+  padding: 1.25rem 1.5rem;
+  border-left: 1px solid var(--linea);
+}
+
+.resumen-item:first-child {
+  border-left: 0;
+}
+
+.resumen-valor {
+  display: block;
+  font-family: var(--fuente-titulo);
+  font-size: 2.2rem;
+  line-height: 1.1;
+}
+
+.resumen-etiqueta {
+  font-size: 0.8rem;
+  color: var(--texto-suave);
+}
+
+/* ---------- Horario ---------- */
+.horario {
+  display: grid;
+  gap: 0.85rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.franja {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: start;
+  gap: 1.25rem;
+}
+
+.franja-hora {
+  white-space: nowrap;
+  padding-top: 1rem;
+  font-family: var(--fuente-titulo);
+  font-size: 1.25rem;
+  color: var(--texto-suave);
+}
+
+.franja-libre {
+  padding: 0.95rem 1.35rem;
+  border: 1px dashed var(--linea);
+  border-radius: 3px;
+  font-size: 0.88rem;
+  color: var(--texto-suave);
+}
+
+/* ---------- Citas ---------- */
+.cita {
+  display: grid;
+  gap: 0.2rem;
+  padding: 1.1rem 1.35rem;
+  background: var(--fondo-claro);
+  border: 1px solid var(--linea);
+  border-left: 3px solid var(--dorado);
+  border-radius: 3px;
+}
+
+.cita-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+}
+
+.cita-cliente {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-size: 1.45rem;
+  font-weight: 500;
+}
+
+.cita-detalle {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--texto-suave);
+}
+
+.cita-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0.8rem 0 0;
+}
+
+.accion {
+  padding: 0.5rem 1rem;
+  background: transparent;
+  color: var(--dorado);
+  border: 1px solid var(--dorado);
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.accion:hover {
+  background: var(--dorado);
+  color: var(--fondo);
+}
+
+/* Etiqueta de estado: Confirmada, Completada o Cancelada */
+.estado {
+  padding: 0.2rem 0.7rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.estado-confirmada { color: var(--dorado); }
+.estado-completada { color: var(--verde); }
+.estado-cancelada  { color: var(--alerta); }
+
+/* Aspecto de cada tipo de cita */
+.cita.cita-completada {
+  border-left-color: var(--verde);
+}
+
+.cita-completada .cita-cliente,
+.cita-cancelada .cita-cliente {
+  color: var(--texto-suave);
+}
+
+.cita.cita-cancelada {
+  border-left-color: var(--alerta);
+}
+
+/* La siguiente cita por atender se resalta */
+.cita.cita-proxima {
+  border-color: var(--dorado);
+  background: rgba(184, 151, 90, 0.08);
+}
+
+
+/* ---------- Pantallas pequeñas ---------- */
+@media (max-width: 760px) {
+  .resumen {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .resumen-item:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .resumen-item:nth-child(n + 3) {
+    border-top: 1px solid var(--linea);
+  }
+}
+
+@media (max-width: 560px) {
+  .franja {
+    grid-template-columns: 1fr;
+    gap: 0.4rem;
+  }
+
+  .franja-hora {
+    padding-top: 0;
+  }
+}
+
+/* Selector de día de la agenda */
+.selector-dia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 1.5rem;
+}
+
+.selector-dia a.accion { text-decoration: none; }
+
+.selector-dia input[type="date"] {
+  padding: 0.55rem 0.75rem;
+  color: var(--texto);
+  background: var(--fondo-claro);
+  border: 1px solid var(--linea);
+  border-radius: 3px;
+  font: inherit;
+  color-scheme: dark;
+}
+
+/* Interruptor "Por día" / "Todas mis citas" y vista de todas las citas agrupadas por día */
+.vistas { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1.25rem; }
+.vistas a.accion { text-decoration: none; }
+.dia-bloque { margin: 0 0 2rem; }
+.dia-titulo { margin: 0 0 .75rem; padding-bottom: .5rem; border-bottom: 1px solid currentColor; font-size: 1.15rem; text-transform: capitalize; }
+.dia-titulo small { font-size: .85rem; font-weight: 400; opacity: .7; text-transform: none; }
+
+/* Botón pequeño para quitar de la agenda una cita completada o cancelada */
+.accion-quitar { font-size: 0.8rem; padding: 0.3rem 0.7rem; opacity: 0.85; }
+.accion-quitar:hover { opacity: 1; border-color: var(--rojo, #d6786e); color: var(--rojo, #d6786e); }
+
+/* ======================================================================
+   Calendario mensual de la agenda
+   ====================================================================== */
+.resumen-valor-chico { font-size: 1.35rem; padding-top: .55rem; }
+
+.calendario {
+  border: 1px solid var(--linea);
+  border-radius: 3px;
   overflow: hidden;
 }
 
-.tabla th {
-  text-align: left;
+.cal-semana {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.cal-semana + .cal-semana { border-top: 1px solid var(--linea); }
+
+.cal-encabezado { background: rgba(184, 151, 90, 0.12); }
+
+.cal-dia-nombre {
+  padding: .75rem .5rem;
+  text-align: center;
+  font-family: var(--fuente-titulo);
+  font-size: 1.15rem;
   font-weight: 500;
-  font-size: 0.85rem;
-  color: var(--gris);
-  padding: 0.9rem 1rem;
-  border-bottom: 1px solid var(--linea);
+  color: var(--dorado-claro);
 }
+.cal-dia-nombre + .cal-dia-nombre { border-left: 1px solid var(--linea); }
+.cal-dia-nombre .corto { display: none; }
 
-.tabla td {
-  padding: 1rem;
-  vertical-align: top;
-  border-bottom: 1px solid var(--linea);
-}
-.tabla tr:last-child td { border-bottom: 0; }
-
-.tabla td strong { font-weight: 500; font-size: 1.02rem; }
-.tabla small { display: block; color: var(--gris); font-size: 0.85rem; }
-.precio { color: var(--dorado); font-weight: 700; white-space: nowrap; }
-
-.row-acc { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; }
-
-.badge {
-  display: inline-block;
-  font-size: 0.82rem;
-  padding: 0.15rem 0.65rem;
-  border-radius: 999px;
-  border: 1px solid var(--linea);
-  white-space: nowrap;
-}
-.badge.on { color: var(--dorado); border-color: var(--dorado); }
-.badge.off { color: var(--gris); }
-
-.tag {
-  display: inline-block;
-  font-size: 0.82rem;
-  color: var(--marfil);
-  background: rgba(241, 236, 228, 0.08);
-  border-radius: 6px;
-  padding: 0.1rem 0.55rem;
-  margin: 0 0.3rem 0.3rem 0;
-}
-
-form { display: grid; gap: 1rem; }
-
-label { display: grid; gap: 0.35rem; font-size: 0.92rem; color: var(--gris); }
-.opt { color: #6d6a65; }
-
-input[type="text"], input[type="email"], input[type="tel"],
-input[type="number"], input[type="password"] {
-  font: inherit;
-  color: var(--marfil);
-  background: var(--negro);
-  border: 1px solid var(--linea);
-  border-radius: var(--radio);
-  padding: 0.7rem 0.9rem;
-  width: 100%;
-}
-input::placeholder { color: #6d6a65; }
-input:focus { border-color: var(--dorado); }
-
-.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-
-fieldset { border: 0; padding: 0; min-width: 0; }
-legend { font-size: 0.92rem; color: var(--gris); margin-bottom: 0.5rem; padding: 0; }
-.checks { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1rem; }
-
-label.check {
+.cal-celda {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  color: var(--marfil);
-  cursor: pointer;
+  flex-direction: column;
+  gap: .35rem;
+  min-height: 118px;
+  padding: .55rem .6rem;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-left: 1px solid var(--linea);
+  font: inherit;
+  text-align: left;
 }
-input[type="checkbox"] { width: 1.1rem; height: 1.1rem; accent-color: var(--dorado); }
+.cal-semana > .cal-celda:first-child { border-left: 0; }
 
-.acciones { display: flex; justify-content: flex-end; gap: 0.7rem; margin-top: 0.4rem; }
-
-/* Tabletas y celulares */
-@media (max-width: 860px) {
-  .app { grid-template-columns: 1fr; }
-
-  .side {
-    position: static;
-    height: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.8rem 1.5rem;
-    padding: 1rem 1.2rem;
-    border-right: 0;
-    border-bottom: 1px solid var(--linea);
-  }
-  .side-sub { display: none; }
-  .menu { grid-auto-flow: column; flex: 0 0 auto; gap: 0.4rem; order: 3; width: 100%; }
-  .menu button { border-left: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 0.5rem 1rem; }
-  .menu button[aria-current="page"] { border-bottom-color: var(--dorado); }
-  .side-foot { margin-left: auto; padding: 0; border: 0; text-align: right; }
+.cal-numero {
+  font-family: var(--fuente-titulo);
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--texto-suave);
 }
 
-@media (max-width: 700px) {
-  .tabla, .tabla tbody, .tabla tr, .tabla td { display: block; }
-  .tabla { background: none; border: 0; border-radius: 0; }
-  .tabla thead { display: none; }
+.cal-fuera { background: rgba(0, 0, 0, .25); }
+.cal-fuera .cal-numero { opacity: .45; }
 
-  .tabla tr {
-    background: var(--carbon);
-    border: 1px solid var(--linea);
-    border-radius: 12px;
-    padding: 0.4rem 1rem;
-    margin-bottom: 0.8rem;
-  }
-  .tabla td {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-    text-align: right;
-    padding: 0.6rem 0;
-    border-bottom: 1px solid var(--linea);
-  }
-  .tabla td[data-label]::before {
-    content: attr(data-label);
-    color: var(--gris);
-    font-size: 0.85rem;
-    text-align: left;
-    flex: 0 0 auto;
-  }
-  .tabla td small { text-align: right; }
-  .td-acc { justify-content: flex-end; border-bottom: 0 !important; }
-
-  .duo, .checks { grid-template-columns: 1fr; }
-  .vista-head .btn { width: 100%; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
-}
-.side-foot .logout { display: block; }
-
-/* ---------- Versión sin JavaScript ---------- */
-html { scroll-behavior: smooth; }
-
-/* Pestañas: se ve Servicios, o Barberos/Usuarios cuando la dirección lo indica.
-   Los modales de barbero (#m-barbero-...) cuentan como la pestaña Barberos,
-   para que al abrirlos no se cambie la pestaña que está detrás. */
-.vista { display: none; }
-#servicios { display: block; }
-body:has(#barberos:target) #servicios,
-body:has(#usuarios:target) #servicios,
-body:has([id^="m-barbero-"]:target) #servicios,
-body:has([id^="m-usuario-"]:target) #servicios { display: none; }
-#barberos:target,
-#usuarios:target,
-body:has([id^="m-usuario-"]:target) #usuarios,
-body:has([id^="m-barbero-"]:target) #barberos { display: block; }
-
-.menu a {
-  text-decoration: none;
-  color: var(--gris);
-  border-left: 3px solid transparent;
-  border-radius: 0 var(--radio) var(--radio) 0;
-  padding: 0.7rem 1rem;
-  transition: color 0.15s, background 0.15s;
-}
-.menu a:hover { color: var(--marfil); background: rgba(241, 236, 228, 0.05); }
-body:not(:has(#barberos:target)):not(:has(#usuarios:target)):not(:has([id^="m-barbero-"]:target)):not(:has([id^="m-usuario-"]:target)) .m-servicios,
-body:has(#barberos:target) .m-barberos,
-body:has([id^="m-barbero-"]:target) .m-barberos,
-body:has([id^="m-usuario-"]:target) .m-usuarios,
-body:has(#usuarios:target) .m-usuarios {
-  color: var(--dorado);
-  border-left-color: var(--dorado);
-  background: rgba(184, 151, 90, 0.1);
+.cal-hoy .cal-numero {
+  display: inline-grid;
+  place-items: center;
+  width: 1.9rem; height: 1.9rem;
+  margin: -.3rem 0 0 -.3rem;
+  color: var(--fondo);
+  background: var(--dorado);
+  border-radius: 50%;
+  font-family: var(--fuente-texto);
+  font-size: .85rem;
   font-weight: 700;
 }
-body:has(#barberos:target) .m-servicios,
-body:has([id^="m-barbero-"]:target) .m-servicios,
-body:has(#usuarios:target) .m-servicios { color: var(--gris); border-left-color: transparent; background: none; }
 
-a.btn { display: inline-block; text-decoration: none; text-align: center; }
-.en-linea { display: inline; }
-
-/* Ventanas de formulario (se abren con #m-... y se cierran con "Cancelar") */
-.modal { display: none; position: fixed; inset: 0; z-index: 20; align-items: center; justify-content: center; padding: 1rem; }
-.modal:target { display: flex; }
-.modal-fondo { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.7); }
-.modal-caja {
-  position: relative;
-  width: min(520px, 100%);
-  max-height: 100%;
-  overflow-y: auto;
-  padding: 1.8rem;
-  background: var(--carbon);
-  border: 1px solid var(--dorado);
-  border-radius: 14px;
-}
-.modal-caja h2 {
-  font-family: 'Cormorant Garamond', Georgia, serif;
-  font-weight: 600;
-  font-size: 2rem;
-  line-height: 1.1;
-  color: var(--dorado);
-}
-
-/* ---------- Usuarios: roles y cambio de rol ---------- */
-.badge.rol-admin { color: var(--negro); background: var(--dorado); border-color: var(--dorado); font-weight: 600; }
-.badge.rol-barbero { color: var(--dorado); border-color: var(--dorado); }
-.badge.rol-cliente { color: var(--gris); }
-
-.rol-form { display: flex; align-items: center; gap: 0.6rem; }
-
-select {
-  font: inherit;
-  font-size: 0.92rem;
-  color: var(--marfil);
-  background: var(--negro);
-  border: 1px solid var(--linea);
-  border-radius: var(--radio);
-  padding: 0.5rem 0.7rem;
-  color-scheme: dark;
+/* Día con citas: cuadro resaltado y clicable */
+.cal-con-citas {
   cursor: pointer;
+  background: rgba(184, 151, 90, 0.16);
+  box-shadow: inset 0 0 0 2px var(--dorado);
+  transition: background .2s;
 }
-select:focus { border-color: var(--dorado); }
+.cal-con-citas:hover { background: rgba(184, 151, 90, 0.28); }
+.cal-con-citas .cal-numero { color: var(--texto); }
+.cal-con-citas.cal-fuera { opacity: .7; }
 
-/* Administración dinámica y carga de imágenes */
-.tabla-wrap { width: 100%; overflow-x: auto; margin-bottom: 3rem; }
-.admin-alertas { display: grid; gap: .5rem; margin-bottom: 1.25rem; }
-.admin-alertas p { padding: .8rem 1rem; border: 1px solid var(--dorado); border-radius: var(--radio); background: var(--carbon); }
-.admin-alertas .error { border-color: var(--rojo); }
-.admin-alertas .success { border-color: var(--dorado); }
-.admin-servicio { display: flex; align-items: center; gap: .7rem; min-width: 12rem; }
-.admin-servicio img { width: 3rem; height: 3rem; object-fit: cover; border-radius: 6px; }
-.admin-preview { width: 100%; max-height: 180px; object-fit: cover; border-radius: 8px; }
-.checks { display: grid; gap: .5rem; border: 1px solid var(--linea); border-radius: var(--radio); padding: .8rem 1rem; }
-.checks legend { padding: 0 .35rem; color: var(--gris); }
-.check { display: flex; align-items: center; gap: .5rem; }
-input[type="file"] { width: 100%; padding: .6rem; color: var(--gris); background: var(--carbon); border: 1px solid var(--linea); border-radius: var(--radio); }
-@media (max-width: 760px) { .tabla { min-width: 680px; } }
+.cal-con-citas.cal-completada { background: rgba(127, 168, 139, 0.14); box-shadow: inset 0 0 0 2px var(--verde); }
+.cal-con-citas.cal-completada:hover { background: rgba(127, 168, 139, 0.26); }
+.cal-con-citas.cal-cancelada { background: rgba(217, 139, 132, 0.10); box-shadow: inset 0 0 0 2px var(--alerta); }
+.cal-con-citas.cal-cancelada:hover { background: rgba(217, 139, 132, 0.2); }
 
-/* Puntos: reglas y canjes (pestaña Usuarios) */
-.sub-seccion { margin: 2.5rem 0 1rem; font-size: 1.3rem; font-weight: 500; }
-.reglas-form { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin-bottom: 1rem; }
-.reglas-form label { display: grid; gap: .35rem; color: var(--gris); font-size: .9rem; }
-.reglas-form input { width: 11rem; }
+.cal-cuenta {
+  display: none;
+  align-self: flex-start;
+  padding: .05rem .5rem;
+  border-radius: 999px;
+  background: var(--dorado);
+  color: var(--fondo);
+  font-size: .75rem;
+  font-weight: 700;
+}
 
-/* Enlace de recuperación de contraseña (pestaña Usuarios) */
-.enlace-recuperacion { margin: 0 0 1.5rem; padding: 1rem 1.25rem; border: 1px solid var(--linea, #3a3a3a); border-radius: 6px; }
-.enlace-recuperacion p { margin: 0 0 .75rem; }
-.enlace-fila { display: flex; flex-wrap: wrap; gap: .5rem; }
-.enlace-fila input { flex: 1 1 18rem; min-width: 0; }
+.cal-lista { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
 
-.enlace-recuperacion { position: relative; }
-.enlace-cerrar { float: right; margin: 0 0 .5rem .75rem; background: none; border: 1px solid currentColor; border-radius: 4px; color: inherit; padding: .2rem .6rem; cursor: pointer; font: inherit; font-size: .85rem; }
+.cal-chip {
+  display: block;
+  overflow: hidden;
+  padding: .15rem .4rem;
+  border-left: 2px solid var(--dorado);
+  background: rgba(0, 0, 0, .3);
+  border-radius: 2px;
+  font-size: .72rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cal-chip-completada { border-left-color: var(--verde); color: var(--texto-suave); }
+.cal-chip-cancelada  { border-left-color: var(--alerta); color: var(--texto-suave); text-decoration: line-through; }
+.cal-mas { font-size: .72rem; color: var(--texto-suave); }
 
-/* Acciones de las tablas (Editar, Puntos, Enlace, Desactivar, Eliminar) con forma de botón */
-.tabla .link {
-  display: inline-block;
-  padding: 0.35rem 0.8rem;
-  margin: 0 0.25rem 0.3rem 0;
-  border: 1px solid var(--linea);
+/* Marca "%" de cita con código de descuento */
+.cal-desc {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.05rem; height: 1.05rem;
+  padding: 0 .2rem;
+  border-radius: 50%;
+  background: var(--dorado);
+  color: var(--fondo);
+  font-size: .65rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.cal-marca-desc { display: none; }
+
+.cal-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1.5rem;
+  margin: 1rem 0 0;
+  font-size: .82rem;
+  color: var(--texto-suave);
+}
+.cal-leyenda span { display: inline-flex; align-items: center; gap: .4rem; }
+.ley { width: .85rem; height: .85rem; border-radius: 2px; border: 2px solid var(--dorado); background: rgba(184, 151, 90, .2); }
+.ley-completada { border-color: var(--verde); background: rgba(127, 168, 139, .2); }
+.ley-cancelada  { border-color: var(--alerta); background: rgba(217, 139, 132, .2); }
+
+/* Descuento dentro de la tarjeta de la cita */
+.cita-descuento {
+  display: grid;
+  gap: .1rem;
+  margin: .4rem 0 0;
+  padding: .55rem .8rem;
+  border: 1px dashed var(--dorado);
+  border-radius: 3px;
+  background: rgba(184, 151, 90, 0.1);
+  font-size: .85rem;
+  color: var(--dorado-claro);
+}
+.cita-descuento strong { font-weight: 600; }
+.cita-descuento span { font-size: .8rem; color: var(--texto-suave); }
+
+/* Ventana con el detalle del día */
+.dia-dialogo {
+  width: min(680px, calc(100% - 2rem));
+  max-height: 85vh;
+  padding: 1.5rem;
+  color: var(--texto);
+  background: var(--fondo-claro);
+  border: 1px solid var(--dorado);
   border-radius: 4px;
-  text-decoration: none;
-  line-height: 1.2;
-  transition: border-color 0.15s, background 0.15s;
+  overflow-y: auto;
 }
-.tabla .link:hover { border-color: var(--dorado); background: rgba(184, 151, 90, 0.12); text-decoration: none; }
-.tabla .link.peligro { border-color: var(--rojo); }
-.tabla .link.peligro:hover { background: rgba(214, 120, 110, 0.15); border-color: #e4938a; }
+.dia-dialogo::backdrop { background: rgba(0, 0, 0, .72); }
+
+.dia-dialogo-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  margin-bottom: 1.25rem;
+  padding-bottom: .75rem;
+  border-bottom: 1px solid var(--linea);
+}
+.dia-dialogo-cabecera h2 { margin: 0; font-family: var(--fuente-titulo); font-size: 1.6rem; font-weight: 500; }
+.dia-dialogo-cabecera small { margin-left: .5rem; font-family: var(--fuente-texto); font-size: .82rem; font-weight: 400; color: var(--texto-suave); }
+.dia-dialogo .franja { grid-template-columns: 105px 1fr; gap: 1rem; }
+
+/* Pantallas pequeñas: cada día muestra solo el número y cuántas citas tiene */
+@media (max-width: 760px) {
+  .cal-dia-nombre .largo { display: none; }
+  .cal-dia-nombre .corto { display: inline; }
+  .cal-dia-nombre { padding: .6rem .2rem; font-size: 1rem; }
+  .cal-celda { min-height: 62px; padding: .4rem; align-items: center; text-align: center; }
+  .cal-hoy .cal-numero { margin: 0; }
+  .cal-lista { display: none; }
+  .cal-cuenta { display: block; align-self: center; }
+  .cal-marca-desc {
+    display: grid; place-items: center;
+    position: absolute; top: 3px; right: 3px;
+    width: .95rem; height: .95rem;
+    border-radius: 50%; background: var(--dorado); color: var(--fondo);
+    font-size: .6rem; font-weight: 700;
+  }
+  .dia-dialogo .franja { grid-template-columns: 1fr; gap: .3rem; }
+}
+
+/* Aviso de cita nueva (esquina inferior) y botón del sonido */
+.boton-sonido { margin-left: auto; }
+.boton-sonido[aria-pressed="true"] { background: rgba(184, 151, 90, .15); }
+
+.aviso-cita-nueva {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 50;
+  display: grid;
+  gap: .35rem;
+  width: min(360px, calc(100% - 2rem));
+  padding: 1rem 1.15rem;
+  color: var(--texto);
+  background: var(--fondo-claro);
+  border: 1px solid var(--dorado);
+  border-left-width: 4px;
+  border-radius: 4px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .6);
+  animation: aviso-entra .35s ease-out;
+}
+.aviso-cita-nueva strong { font-family: var(--fuente-titulo); font-size: 1.3rem; font-weight: 600; color: var(--dorado-claro); }
+.aviso-cita-nueva p { margin: 0; font-size: .88rem; color: var(--texto-suave); }
+.aviso-cita-acciones { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+
+@keyframes aviso-entra { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .aviso-cita-nueva { animation: none; } }
+
+.estado-avisos { margin: -.6rem 0 1.25rem; font-size: .85rem; color: var(--texto-suave); }
+.estado-avisos:empty { display: none; }

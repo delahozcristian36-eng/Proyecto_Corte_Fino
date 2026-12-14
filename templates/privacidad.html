@@ -18,7 +18,7 @@
 
   <!-- Solo un botón para volver (regresa a la página anterior; si no hay, va al inicio) -->
   <nav class="legal-volver" aria-label="Volver">
-    <a class="boton boton-chico" href="/" onclick="if (history.length &gt; 1 &amp;&amp; document.referrer.indexOf(location.host) !== -1) { history.back(); return false; }">← Volver</a>
+    <a class="boton boton-chico" href="/" data-volver>← Volver</a>
   </nav>
 
   <main id="contenido" class="legal">

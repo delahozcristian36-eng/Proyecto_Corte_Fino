@@ -66,3 +66,16 @@
     window.setTimeout(ocultar, 6000);
   });
 })();
+
+/* Botón "← Volver" de las páginas legales: regresa a la página anterior si venías de este sitio. */
+(function () {
+  'use strict';
+  document.querySelectorAll('a[data-volver]').forEach(function (enlace) {
+    enlace.addEventListener('click', function (e) {
+      if (window.history.length > 1 && document.referrer.indexOf(window.location.host) !== -1) {
+        e.preventDefault();
+        window.history.back();
+      }
+    });
+  });
+})();

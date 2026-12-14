@@ -9,6 +9,9 @@ const nunjucks = require("nunjucks");
 const cookieSession = require("cookie-session");
 const multer = require("multer");
 const bcrypt = require("bcryptjs");
+const webpush = require("web-push");
+const helmet = require("helmet");
+const { rateLimit } = require("express-rate-limit");
 
 const { pool, consultar, uno, ejecutar, transaccion } = require("./db");
 const { crearTablasSiFaltan } = require("./crear_bd");
@@ -16,6 +19,11 @@ const { crearTablasSiFaltan } = require("./crear_bd");
 const SECRET_KEY = process.env.SECRET_KEY;
 if (!SECRET_KEY) {
   throw new Error("Falta SECRET_KEY. Configúrala en el archivo .env antes de iniciar el servidor.");
+}
+if (SECRET_KEY.length < 32) {
+  const msg = "SECRET_KEY es corta (mínimo 32 caracteres). Genera una con: node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"";
+  if (process.env.NODE_ENV === "production") throw new Error(msg);
+  console.warn("AVISO: " + msg);
 }
 
 const app = express();
@@ -33,13 +41,16 @@ const RUTAS = {
   mis_citas: "/mis-citas",
   cancelar_cita: "/citas/:cita_id/cancelar",
   agenda_barbero: "/agenda",
+  agenda_nuevas: "/agenda/nuevas",
+  push_clave: "/agenda/push/clave",
+  push_suscribir: "/agenda/push/suscribir",
+  push_cancelar: "/agenda/push/cancelar",
   completar_cita: "/agenda/:cita_id/completar",
   quitar_cita: "/agenda/:cita_id/quitar",
   terminos: "/terminos",
   privacidad: "/privacidad",
   olvide_contrasena: "/olvide-contrasena",
   restablecer_contrasena: "/restablecer-contrasena",
-  perfil_barbero: "/perfil-barbero",
   admin: "/admin",
   guardar_servicio: "/admin/servicios/guardar",
   estado_servicio: "/admin/servicios/:servicio_id/estado",
@@ -86,15 +97,44 @@ entorno.addGlobal("url_for", url_for);
 entorno.addFilter("pesos", (n) => Math.round(Number(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "."));
 entorno.addFilter("fecha", (d) => { const p = partesFecha(new Date(d)); return `${p.day}/${p.month}/${p.year}`; });
 entorno.addFilter("hora", (d) => { const p = partesFecha(new Date(d)); return `${p.hour}:${p.minute}`; });
+// Hora en formato de 12 horas con jornada: 9:00 a. m. / 3:30 p. m. (se usa en la agenda del barbero)
+entorno.addFilter("hora12", (d) => {
+  const p = partesFecha(new Date(d));
+  const h = Number(p.hour);
+  return `${h % 12 || 12}:${p.minute}\u00a0${h >= 12 ? "p.\u00a0m." : "a.\u00a0m."}`;
+});
 
 // ---------- Middleware ----------
 // Imágenes de servicios subidas desde el panel. En tu computador van en static/img/servicios.
 // En Railway se define CARPETA_IMAGENES apuntando al Volume (por ejemplo /data/servicios) para que no se borren.
 // Se sirve primero esa carpeta y, si el archivo no está, se busca en static (ahí están las imágenes que vienen con el proyecto).
+// Cabeceras de seguridad. La CSP solo permite lo que la app usa: sus propios scripts/estilos y Google Fonts.
+// Referrer-Policy "same-origin": la agenda usa el Referer para volver a la misma vista, y el token de
+// recuperación de la URL no se filtra a otros sitios.
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      fontSrc: ["https://fonts.gstatic.com"],
+      imgSrc: ["'self'", "data:"],
+      connectSrc: ["'self'"],
+      workerSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+      upgradeInsecureRequests: process.env.NODE_ENV === "production" ? [] : null,
+    },
+  },
+  referrerPolicy: { policy: "same-origin" },
+}));
 const CARPETA_IMAGENES = process.env.CARPETA_IMAGENES || path.join(__dirname, "static", "img", "servicios");
 app.use("/static/img/servicios", express.static(CARPETA_IMAGENES));
 app.use("/static", express.static(path.join(__dirname, "static")));
 app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "20kb" }));
 // En producción (Railway) la app está detrás de un proxy que pone el HTTPS: hay que confiar en él
 // para que la cookie de sesión se marque como segura (solo viaja por HTTPS).
 const EN_PRODUCCION = process.env.NODE_ENV === "production";
@@ -104,8 +144,9 @@ app.use(cookieSession({
   name: "session",
   secure: EN_PRODUCCION,
   keys: [SECRET_KEY],
-  sameSite: "lax",   // frena la mayoría de ataques CSRF mientras agregas tokens
+  sameSite: "lax",   // segunda barrera contra CSRF (la primera son los tokens _csrf de abajo)
   httpOnly: true,
+  maxAge: 7 * 24 * 60 * 60 * 1000,   // la sesión caduca a los 7 días aunque el navegador siga abierto
 }));
 
 function flash(req, mensaje, categoria = "message") {
@@ -124,19 +165,62 @@ app.use((req, res, next) => {
   next();
 });
 
+// ---------- CSRF ----------
+// Cada formulario POST lleva un campo oculto _csrf (se inserta solo al renderizar, ver más abajo).
+// Las peticiones JSON del navegador (push) no lo necesitan: un sitio ajeno no puede enviar
+// application/json sin permiso CORS, que esta app no concede.
+const tokenCsrf = (req) => (req.session.csrf ||= crypto.randomBytes(24).toString("hex"));
+function csrfValido(req, recibido) {
+  const esperado = req.session && req.session.csrf;
+  if (!esperado || typeof recibido !== "string" || recibido.length !== esperado.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(recibido), Buffer.from(esperado));
+}
+
+app.use((req, res, next) => {
+  const renderOriginal = res.render.bind(res);
+  res.render = (vista, opciones, callback) => {
+    if (typeof opciones === "function") { callback = opciones; opciones = undefined; }
+    renderOriginal(vista, opciones, (error, html) => {
+      if (error) return callback ? callback(error) : next(error);
+      if (req.session) {
+        html = html.replace(/<form\b[^>]*\bmethod\s*=\s*["']?post["']?[^>]*>/gi,
+          (etiqueta) => `${etiqueta}<input type="hidden" name="_csrf" value="${tokenCsrf(req)}">`);
+      }
+      return callback ? callback(null, html) : res.send(html);
+    });
+  };
+  next();
+});
+
+const MENSAJE_CSRF = "El formulario caducó o no es válido. Vuelve atrás, recarga la página e inténtalo de nuevo.";
+app.use((req, res, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  if (req.is("application/json")) return next();
+  // Solo el formulario de servicios es multipart (sube imagen): su token se revisa en subirImagen, tras multer.
+  if (req.is("multipart/form-data") && req.path === RUTAS.guardar_servicio) return next();
+  if (csrfValido(req, req.body && req.body._csrf)) return next();
+  res.status(403).send(MENSAJE_CSRF);
+});
+
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-// Si el admin desactivó o borró la cuenta, la sesión abierta deja de valer en la siguiente página.
+// Si el admin desactivó o borró la cuenta, o la contraseña cambió, la sesión abierta deja de valer.
+// Así cambiar la clave cierra las sesiones que otra persona pudiera tener abiertas.
 // También mantiene al día el rol si el admin lo cambió.
+const huellaClave = (hash) => crypto.createHash("sha256").update(String(hash)).digest("hex").slice(0, 16);
 app.use(ah(async (req, res, next) => {
   if (req.session && req.session.usuario_id) {
-    const u = await uno("SELECT activo, rol, nombre FROM usuario WHERE id = ?", [req.session.usuario_id]);
-    if (!u || !u.activo) {
+    const u = await uno("SELECT activo, rol, nombre, clave_hash FROM usuario WHERE id = ?", [req.session.usuario_id]);
+    const cerrar = (mensaje) => {
       req.session.usuario_id = null;
       req.session.rol = null;
       req.session.nombre = null;
-      flash(req, "Tu cuenta está desactivada. Comunícate con la barbería.", "error");
-    } else {
+      req.session.ch = null;
+      flash(req, mensaje, "error");
+    };
+    if (!u || !u.activo) cerrar("Tu cuenta está desactivada. Comunícate con la barbería.");
+    else if (req.session.ch !== huellaClave(u.clave_hash)) cerrar("Tu sesión ya no es válida. Inicia sesión de nuevo.");
+    else {
       req.session.rol = u.rol;
       req.session.nombre = u.nombre;
     }
@@ -153,6 +237,38 @@ function hoyColombia() {   // "YYYY-MM-DD" en hora de Colombia
 }
 
 class ErrorUsuario extends Error {}   // mensajes pensados para mostrarse al usuario
+
+const CORREO_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// bcrypt solo lee los primeros 72 bytes: más largo no daría más seguridad y confunde
+function errorDeClave(valor) {
+  const clave = typeof valor === "string" ? valor : "";
+  if (clave.length < 8) return "La contraseña debe tener mínimo 8 caracteres.";
+  if (Buffer.byteLength(clave, "utf8") > 72) return "La contraseña no puede superar 72 caracteres.";
+  return null;
+}
+
+// Límite de intentos por IP (detrás del proxy de Railway cuenta la IP real gracias a "trust proxy")
+function limitar({ minutos, max, destino, mensaje, soloFallos = false }) {
+  return rateLimit({
+    windowMs: minutos * 60 * 1000,
+    limit: max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: soloFallos,
+    requestWasSuccessful: (req, res) => res.locals.intentoOk === true,
+    handler: (req, res) => { flash(req, mensaje); res.redirect(destino); },
+  });
+}
+const limitarLogin = limitar({ minutos: 15, max: 15, destino: RUTAS.login, soloFallos: true,
+  mensaje: "Demasiados intentos fallidos. Espera unos minutos e inténtalo de nuevo." });
+const limitarRegistro = limitar({ minutos: 60, max: 10, destino: RUTAS.registro,
+  mensaje: "Demasiados registros desde esta conexión. Inténtalo más tarde." });
+const limitarRestablecer = limitar({ minutos: 15, max: 10, destino: RUTAS.olvide_contrasena,
+  mensaje: "Demasiados intentos. Espera unos minutos." });
+const limitarAgendar = limitar({ minutos: 60, max: 30, destino: RUTAS.agendar,
+  mensaje: "Has hecho muchos intentos de reserva seguidos. Espera un poco." });
+const MAX_CITAS_ACTIVAS = Number(process.env.MAX_CITAS_ACTIVAS || 3);
+const HASH_FALSO = bcrypt.hashSync("cf-clave-inexistente", 10);   // iguala el tiempo de respuesta si el correo no existe
 
 // Protección de rutas por rol
 function requiereRol(...roles) {
@@ -225,22 +341,33 @@ app.get(RUTAS.barberos, ah(async (req, res) => {
 // ---------- Registro e inicio de sesión ----------
 app.get(RUTAS.registro, (req, res) => res.render("registro.html"));
 
-app.post(RUTAS.registro, ah(async (req, res) => {
+app.post(RUTAS.registro, limitarRegistro, ah(async (req, res) => {
   const f = req.body;
-  const clave = f.clave || "";
-  if (clave.length < 8) {   // RN2: se valida también en el servidor, no solo en el HTML
-    flash(req, "La contraseña debe tener mínimo 8 caracteres.");
+  const errorClave = errorDeClave(f.clave);
+  if (errorClave) {   // RN2: se valida también en el servidor, no solo en el HTML
+    flash(req, errorClave);
     return res.render("registro.html");
   }
-  const correo = (f.correo || "").trim().toLowerCase();
-  if (!f.nombre || !f.apellidos || !correo) {
+  const nombre = String(f.nombre || "").trim();
+  const apellido = String(f.apellidos || "").trim();
+  const correo = String(f.correo || "").trim().toLowerCase();
+  const telefono = String(f.telefono || "").trim();
+  if (!nombre || !apellido || !correo) {
     flash(req, "Completa nombre, apellidos y correo.");
+    return res.render("registro.html");
+  }
+  if (!CORREO_RE.test(correo)) {
+    flash(req, "Escribe un correo válido.");
+    return res.render("registro.html");
+  }
+  if (nombre.length > 100 || apellido.length > 100 || correo.length > 150 || telefono.length > 20) {
+    flash(req, "Alguno de los datos es demasiado largo.");
     return res.render("registro.html");
   }
   try {
     await ejecutar(
       "INSERT INTO usuario (nombre, apellido, correo, telefono, clave_hash) VALUES (?, ?, ?, ?, ?)",
-      [f.nombre.trim(), f.apellidos.trim(), correo, (f.telefono || "").trim() || null, await bcrypt.hash(clave, 10)]
+      [nombre, apellido, correo, telefono || null, await bcrypt.hash(f.clave, 10)]
     );
   } catch (e) {
     if (e.errno === 1062) {   // correo repetido (UNIQUE)
@@ -254,13 +381,16 @@ app.post(RUTAS.registro, ah(async (req, res) => {
 
 app.get(RUTAS.login, (req, res) => res.render("login.html"));
 
-app.post(RUTAS.login, ah(async (req, res) => {
+app.post(RUTAS.login, limitarLogin, ah(async (req, res) => {
   const usuario = await uno(
     "SELECT id, nombre, rol, clave_hash FROM usuario WHERE correo = ? AND activo",
-    [(req.body.correo || "").trim().toLowerCase()]
+    [String(req.body.correo || "").trim().toLowerCase()]
   );
-  if (usuario && (await bcrypt.compare(req.body.clave || "", usuario.clave_hash))) {
-    req.session = { usuario_id: usuario.id, nombre: usuario.nombre, rol: usuario.rol };
+  // Se compara siempre contra un hash (el real o uno falso) para que el tiempo no delate si el correo existe
+  const coincide = await bcrypt.compare(String(req.body.clave || ""), usuario ? usuario.clave_hash : HASH_FALSO);
+  if (usuario && coincide) {
+    res.locals.intentoOk = true;
+    req.session = { usuario_id: usuario.id, nombre: usuario.nombre, rol: usuario.rol, ch: huellaClave(usuario.clave_hash) };
     return res.redirect(RUTAS.index);
   }
   flash(req, "Correo o contraseña incorrectos.");
@@ -368,7 +498,7 @@ async function renderAgendar(req, res) {
 
 app.get(RUTAS.agendar, requiereRol("cliente", "barbero", "admin"), ah(renderAgendar));
 
-app.post(RUTAS.agendar, requiereRol("cliente", "barbero", "admin"), ah(async (req, res) => {
+app.post(RUTAS.agendar, requiereRol("cliente", "barbero", "admin"), limitarAgendar, ah(async (req, res) => {
   const f = req.body;
   const barberoId = Number.parseInt(f.barbero, 10);
   const servicioId = Number.parseInt(f.servicio, 10);
@@ -381,23 +511,41 @@ app.post(RUTAS.agendar, requiereRol("cliente", "barbero", "admin"), ah(async (re
 
   try {
     // Toda la lógica (futuro, servicio activo, barbero activo, cruces) está en la base de datos
-    await transaccion(async (con) => {
-      await con.query("CALL agendar_cita(?, ?, ?, ?, @cita_id)", [req.session.usuario_id, barberoId, servicioId, inicio]);
+    const citaCreadaId = await transaccion(async (con) => {
+      const uid = req.session.usuario_id;
+      // Se bloquea la cuenta para que dos reservas simultáneas no se salten el tope de citas pendientes
+      await con.query("SELECT id FROM usuario WHERE id = ? FOR UPDATE", [uid]);
+      const [[propio]] = await con.query("SELECT 1 AS si FROM barbero WHERE id = ? AND usuario_id = ?", [barberoId, uid]);
+      if (propio) throw new ErrorUsuario("No puedes reservar una cita contigo mismo.");
+      const [[activas]] = await con.query(
+        "SELECT COUNT(*) AS n FROM cita WHERE cliente_id = ? AND estado = 'confirmada' AND inicio > NOW()", [uid]);
+      if (Number(activas.n) >= MAX_CITAS_ACTIVAS) {
+        throw new ErrorUsuario(`Ya tienes ${MAX_CITAS_ACTIVAS} citas pendientes. Cancela o espera a una para reservar otra.`);
+      }
+      await con.query("CALL agendar_cita(?, ?, ?, ?, @cita_id)", [uid, barberoId, servicioId, inicio]);
+      const [[creada]] = await con.query("SELECT @cita_id AS id");
+      // Un cliente no puede estar en dos citas a la vez (con barberos distintos)
+      const [[cruce]] = await con.query(
+        `SELECT 1 AS si FROM cita a JOIN cita n ON n.id = ?
+         WHERE a.cliente_id = n.cliente_id AND a.id <> n.id AND a.estado = 'confirmada'
+           AND a.inicio < n.fin AND a.fin > n.inicio LIMIT 1`, [creada.id]);
+      if (cruce) throw new ErrorUsuario("Ya tienes otra cita a esa misma hora.");
       // Código de descuento (opcional): se valida y se aplica en la misma transacción que la cita
       const texto = String(f.codigo || "").trim();
       if (texto) {
         const m = /^CF-?(\d+)$/i.exec(texto);
-        const [[cita]] = await con.query("SELECT @cita_id AS id");
         const [[canje]] = m ? await con.query(
           `SELECT id FROM movimiento_puntos
            WHERE id = ? AND cliente_id = ? AND puntos < 0 AND cita_id IS NULL
              AND (motivo IS NULL OR motivo = 'Canje') AND usado_en IS NULL FOR UPDATE`,
           [Number(m[1]), req.session.usuario_id]) : [[null]];
         if (!canje) throw new ErrorUsuario("Ese código no existe, no es tuyo o ya fue usado.");
-        await con.query("UPDATE movimiento_puntos SET usado_en = NOW(), cita_descuento_id = ? WHERE id = ?", [cita.id, canje.id]);
-        await con.query("UPDATE cita SET precio_cobrado = GREATEST(precio_cobrado - ?, 0) WHERE id = ?", [PUNTOS.valor, cita.id]);
+        await con.query("UPDATE movimiento_puntos SET usado_en = NOW(), cita_descuento_id = ? WHERE id = ?", [creada.id, canje.id]);
+        await con.query("UPDATE cita SET precio_cobrado = GREATEST(precio_cobrado - ?, 0) WHERE id = ?", [PUNTOS.valor, creada.id]);
       }
+      return creada.id;
     });
+    avisarCitaNueva(citaCreadaId).catch((e) => console.error("Aviso push:", e.message));   // sin esperar: no retrasa la respuesta
     flash(req, texto_codigo(f) ? "¡Cita confirmada con tu descuento aplicado!" : "¡Cita confirmada!");
     return res.redirect(RUTAS.mis_citas);
   } catch (e) {
@@ -461,14 +609,27 @@ function destinoAgenda(req) {
   return destino;
 }
 app.post(RUTAS.completar_cita, requiereRol("barbero"), ah(async (req, res) => {
+  const uid = req.session.usuario_id;
+  // Reglas antifraude: la cita es de ESTE barbero, ya llegó su hora y el cliente no es el propio barbero
+  const propia = await uno(
+    `SELECT c.inicio, c.cliente_id, c.estado FROM cita c JOIN barbero b ON b.id = c.barbero_id
+     WHERE c.id = ? AND b.usuario_id = ?`, [req.params.cita_id, uid]);
+  let mensaje = null;
+  if (!propia || propia.estado !== "confirmada") mensaje = "No se pudo completar esa cita.";
+  else if (propia.cliente_id === uid) mensaje = "No puedes completar una cita en la que tú eres el cliente.";
+  else if (propia.inicio.getTime() > Date.now()) mensaje = "Solo puedes completar la cita cuando ya llegó su hora.";
+  if (mensaje) {
+    flash(req, mensaje);
+    return res.redirect(destinoAgenda(req));
+  }
   // Transacción: el cambio de estado y los puntos se guardan juntos o no se guarda nada
   const completada = await transaccion(async (con) => {
-    // Solo si la cita es de ESTE barbero y sigue confirmada
+    // Las mismas reglas dentro del UPDATE, por si algo cambió entre la lectura y la escritura
     const [r] = await con.query(
       `UPDATE cita SET estado = 'completada'
-       WHERE id = ? AND estado = 'confirmada'
+       WHERE id = ? AND estado = 'confirmada' AND inicio <= NOW() AND cliente_id <> ?
          AND barbero_id = (SELECT id FROM barbero WHERE usuario_id = ?)`,
-      [req.params.cita_id, req.session.usuario_id]
+      [req.params.cita_id, uid, uid]
     );
     if (r.affectedRows !== 1) return false;
     await con.query(
@@ -492,15 +653,65 @@ app.post(RUTAS.quitar_cita, requiereRol("barbero"), ah(async (req, res) => {
   res.redirect(destinoAgenda(req));
 }));
 
+// Consulta común de la agenda: la cita, su precio y, si usó un código de descuento por puntos, cuál fue.
+const SQL_AGENDA = `SELECT v.*, c.precio_cobrado,
+       (SELECT precio FROM servicio WHERE id = c.servicio_id) AS precio_lista,
+       m.id AS canje_id
+  FROM v_agenda_barbero v
+  JOIN cita c ON c.id = v.cita_id
+  LEFT JOIN movimiento_puntos m ON m.cita_descuento_id = c.id`;
+
+// Agrega a cada cita el código (CF-00012) y cuánto se descontó, cuando se usó un canje de puntos
+function anotarDescuento(citas) {
+  for (const c of citas) {
+    if (!c.canje_id) continue;
+    c.codigo = `CF-${String(c.canje_id).padStart(5, "0")}`;
+    c.descuento = Math.max(0, Number(c.precio_lista) - Number(c.precio_cobrado));
+  }
+  return citas;
+}
+
+const mayuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+// Aviso de citas nuevas: la página de la agenda pregunta aquí cada pocos segundos si llegaron citas
+// agendadas después de la última que ya conoce (?despues=ID). Responde en JSON.
+app.get(RUTAS.agenda_nuevas, requiereRol("barbero"), ah(async (req, res) => {
+  const despues = Math.max(0, Number.parseInt(req.query.despues, 10) || 0);
+  const filas = anotarDescuento(await consultar(
+    `${SQL_AGENDA}
+     WHERE v.barbero_usuario_id = ? AND v.cita_id > ? AND v.estado = 'confirmada' ORDER BY v.cita_id`,
+    [req.session.usuario_id, despues]
+  ));
+  const formato = new Intl.DateTimeFormat("es-CO", {
+    timeZone: ZONA, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true,
+  });
+  res.set("Cache-Control", "no-store");
+  res.json({
+    ultimo: filas.length ? filas[filas.length - 1].cita_id : despues,
+    nuevas: filas.map((c) => ({
+      id: c.cita_id,
+      cliente: `${c.cliente} ${c.cliente_apellido}`,
+      servicio: c.servicio,
+      cuando: formato.format(new Date(c.inicio)),
+      codigo: c.codigo || null,
+    })),
+  });
+}));
+
 app.get(RUTAS.agenda_barbero, requiereRol("barbero"), ah(async (req, res) => {
   const hoy = hoyColombia();
+  const quien = await uno("SELECT nombre, apellido FROM usuario WHERE id = ?", [req.session.usuario_id]);
+  const barbero = quien ? `${quien.nombre} ${quien.apellido}` : "";
+  const ultima = await uno("SELECT COALESCE(MAX(cita_id), 0) AS id FROM v_agenda_barbero WHERE barbero_usuario_id = ?", [req.session.usuario_id]);
+  const ultima_cita_id = Number(ultima.id);
+
   // Vista "Todas mis citas": desde hoy en adelante, agrupadas por día (día, hora y cliente)
   if (req.query.vista === "todas") {
-    const futuras = await consultar(
-      `SELECT v.*, c.precio_cobrado FROM v_agenda_barbero v JOIN cita c ON c.id = v.cita_id
+    const futuras = anotarDescuento(await consultar(
+      `${SQL_AGENDA}
        WHERE v.barbero_usuario_id = ? AND DATE(v.inicio) >= ? AND NOT c.oculta_agenda ORDER BY v.inicio`,
       [req.session.usuario_id, hoy]
-    );
+    ));
     const porDia = new Map();
     for (const c of futuras) {
       const clave = new Date(c.inicio).toLocaleDateString("en-CA", { timeZone: ZONA });
@@ -513,33 +724,69 @@ app.get(RUTAS.agenda_barbero, requiereRol("barbero"), ah(async (req, res) => {
       es_hoy: clave === hoy,
       citas,
     }));
-    const quien = await uno("SELECT nombre, apellido FROM usuario WHERE id = ?", [req.session.usuario_id]);
-    return res.render("agenda-barbero.html", {
-      vista: "todas", dias,
-      dia: "Todas mis citas", barbero: quien ? `${quien.nombre} ${quien.apellido}` : "",
-    });
+    return res.render("agenda-barbero.html", { vista: "todas", dias, barbero, ultima_cita_id });
   }
-  const pedida = String(req.query.fecha || "");
-  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(pedida) && !Number.isNaN(new Date(`${pedida}T12:00:00-05:00`).getTime()) ? pedida : hoy;
-  const mediodia = new Date(`${fecha}T12:00:00-05:00`);
-  const vecino = (dias) => new Date(mediodia.getTime() + dias * 86400000).toLocaleDateString("en-CA", { timeZone: ZONA });
-  const citas = await consultar(
-    `SELECT v.*, c.precio_cobrado FROM v_agenda_barbero v JOIN cita c ON c.id = v.cita_id
-     WHERE v.barbero_usuario_id = ? AND DATE(v.inicio) = ? AND NOT c.oculta_agenda ORDER BY v.inicio`,
-    [req.session.usuario_id, fecha]
-  );
-  const usuario = await uno("SELECT nombre, apellido FROM usuario WHERE id = ?", [req.session.usuario_id]);
-  const dia = new Intl.DateTimeFormat("es-CO", { timeZone: ZONA, weekday: "long", day: "numeric", month: "long" }).format(mediodia);
+
+  // Vista de calendario: el mes completo (?mes=AAAA-MM). Semana de lunes a domingo.
+  const pedido = String(req.query.mes || "");
+  const mes = /^20\d{2}-(0[1-9]|1[0-2])$/.test(pedido) ? pedido : hoy.slice(0, 7);
+  const [anio, nMes] = mes.split("-").map(Number);
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const DIA_MS = 86400000;
+  const primero = new Date(Date.UTC(anio, nMes - 1, 1));
+  const desfase = (primero.getUTCDay() + 6) % 7;                       // lunes = 0
+  const diasDelMes = new Date(Date.UTC(anio, nMes, 0)).getUTCDate();
+  const numSemanas = Math.ceil((desfase + diasDelMes) / 7);
+  const inicioRejilla = new Date(Date.UTC(anio, nMes - 1, 1 - desfase));
+  const finRejilla = new Date(inicioRejilla.getTime() + (numSemanas * 7 - 1) * DIA_MS);
+
+  const citas = anotarDescuento(await consultar(
+    `${SQL_AGENDA}
+     WHERE v.barbero_usuario_id = ? AND DATE(v.inicio) BETWEEN ? AND ? AND NOT c.oculta_agenda ORDER BY v.inicio`,
+    [req.session.usuario_id, iso(inicioRejilla), iso(finRejilla)]
+  ));
+  const porDia = new Map();
+  for (const c of citas) {
+    const clave = new Date(c.inicio).toLocaleDateString("en-CA", { timeZone: ZONA });
+    if (!porDia.has(clave)) porDia.set(clave, []);
+    porDia.get(clave).push(c);
+  }
+
+  const formatoTitulo = new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
+  const semanas = [];
+  for (let s = 0; s < numSemanas; s++) {
+    const semana = [];
+    for (let d = 0; d < 7; d++) {
+      const fecha = new Date(inicioRejilla.getTime() + (s * 7 + d) * DIA_MS);
+      const clave = iso(fecha);
+      const delDia = porDia.get(clave) || [];
+      const estado = delDia.some((c) => c.estado === "confirmada") ? "confirmada"
+        : delDia.some((c) => c.estado === "completada") ? "completada"
+        : delDia.length ? "cancelada" : "";
+      semana.push({
+        clave, numero: fecha.getUTCDate(), en_mes: clave.slice(0, 7) === mes, es_hoy: clave === hoy,
+        titulo: mayuscula(formatoTitulo.format(new Date(fecha.getTime() + 12 * 3600000))),
+        citas: delDia, estado,
+        con_descuento: delDia.some((c) => c.codigo && c.estado !== "cancelada"),
+      });
+    }
+    semanas.push(semana);
+  }
+
+  const delMes = semanas.flat().filter((d) => d.en_mes).flatMap((d) => d.citas);
+  const pendientes = delMes.filter((c) => c.estado === "confirmada");
   const ahoraMs = Date.now();
-  const pendientes = citas.filter((c) => c.estado === "confirmada");
-  const proxima = fecha === hoy ? (pendientes.find((c) => new Date(c.inicio).getTime() >= ahoraMs) || null) : (pendientes[0] || null);
+  const proxima = mes === hoy.slice(0, 7)
+    ? (pendientes.find((c) => new Date(c.inicio).getTime() >= ahoraMs) || null)
+    : (pendientes[0] || null);
+  const otroMes = (delta) => iso(new Date(Date.UTC(anio, nMes - 1 + delta, 1))).slice(0, 7);
+
   res.render("agenda-barbero.html", {
-    citas,
-    fecha, es_hoy: fecha === hoy, dia_anterior: vecino(-1), dia_siguiente: vecino(1),
-    dia: dia.charAt(0).toUpperCase() + dia.slice(1),
-    barbero: usuario ? `${usuario.nombre} ${usuario.apellido}` : "",
-    total: citas.length,
-    completadas: citas.filter((c) => c.estado === "completada").length,
+    vista: "mes", semanas, barbero, ultima_cita_id,
+    mes_titulo: mayuscula(new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", month: "long", year: "numeric" }).format(primero)),
+    mes_anterior: otroMes(-1), mes_siguiente: otroMes(1), es_mes_actual: mes === hoy.slice(0, 7),
+    total: delMes.length,
+    completadas: delMes.filter((c) => c.estado === "completada").length,
     por_atender: pendientes.length,
     proxima,
   });
@@ -550,6 +797,9 @@ app.get(RUTAS.terminos, (req, res) => res.render("terminos.html"));
 app.get(RUTAS.privacidad, (req, res) => res.render("privacidad.html"));
 app.get(RUTAS.olvide_contrasena, (req, res) => res.render("olvide-contrasena.html"));
 // Recuperar contraseña SIN correo: el admin genera un enlace desde Usuarios y se lo envía al cliente (por ejemplo, por WhatsApp).
+// El enlace recién generado se guarda un momento en memoria (no en la cookie, que el navegador puede leer)
+// solo para mostrarlo una vez en el panel. Si algún día usas varias instancias, muévelo a la base de datos.
+const ENLACES_PENDIENTES = new Map();
 const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
 
 app.get(RUTAS.restablecer_contrasena, ah(async (req, res) => {
@@ -560,11 +810,12 @@ app.get(RUTAS.restablecer_contrasena, ah(async (req, res) => {
   res.render("restablecer-contrasena.html", { token: fila ? token : "", valido: Boolean(fila) });
 }));
 
-app.post(RUTAS.restablecer_contrasena, ah(async (req, res) => {
+app.post(RUTAS.restablecer_contrasena, limitarRestablecer, ah(async (req, res) => {
   const token = String(req.body.token || "");
   const clave = String(req.body.clave || "");
   const volver = () => res.redirect(`${RUTAS.restablecer_contrasena}?token=${encodeURIComponent(token)}`);
-  if (clave.length < 8) { flash(req, "La contraseña debe tener mínimo 8 caracteres."); return volver(); }
+  const errorClave = errorDeClave(clave);
+  if (errorClave) { flash(req, errorClave); return volver(); }
   if (clave !== String(req.body.clave2 || "")) { flash(req, "Las contraseñas no coinciden."); return volver(); }
   const hash = await bcrypt.hash(clave, 10);
   const cambiada = await transaccion(async (con) => {
@@ -580,16 +831,31 @@ app.post(RUTAS.restablecer_contrasena, ah(async (req, res) => {
   flash(req, "Contraseña actualizada. Ya puedes iniciar sesión.");
   res.redirect(RUTAS.login);
 }));
-app.get(RUTAS.perfil_barbero, (req, res) => res.render("perfil-barbero.html"));
 
 // ---------- Panel de administración ----------
 const subida = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 const EXTENSIONES_IMAGEN = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 
+// Además de la extensión, se comprueba que el contenido sea realmente una imagen de ese tipo
+function firmaImagenValida(buf, extension) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+  if (extension === ".jpg" || extension === ".jpeg") return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (extension === ".png") return buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (extension === ".webp") return buf.toString("latin1", 0, 4) === "RIFF" && buf.toString("latin1", 8, 12) === "WEBP";
+  return false;
+}
+
+// Borra una imagen subida desde el panel (solo las "admin-...", nunca las que vienen con el proyecto)
+function borrarImagenSubida(nombre) {
+  if (typeof nombre !== "string" || !/^admin-[0-9a-f]{32}\.(jpg|jpeg|png|webp)$/.test(nombre)) return;
+  fs.unlink(path.join(CARPETA_IMAGENES, nombre), () => {});
+}
+
 function guardarArchivoImagen(archivo) {
   if (!archivo || !archivo.originalname) return null;
   const extension = path.extname(archivo.originalname).toLowerCase();
   if (!EXTENSIONES_IMAGEN.has(extension)) throw new ErrorUsuario("La imagen debe ser JPG, PNG o WEBP.");
+  if (!firmaImagenValida(archivo.buffer, extension)) throw new ErrorUsuario("El archivo no es una imagen válida.");
   const nombre = `admin-${crypto.randomUUID().replace(/-/g, "")}${extension}`;
   const carpeta = CARPETA_IMAGENES;
   fs.mkdirSync(carpeta, { recursive: true });
@@ -627,8 +893,9 @@ app.get(RUTAS.admin, requiereRol("admin"), ah(async (req, res) => {
      WHERE m.puntos < 0 AND m.cita_id IS NULL AND (m.motivo IS NULL OR m.motivo = 'Canje')
      ORDER BY (m.usado_en IS NOT NULL), m.fecha DESC, m.id DESC LIMIT 100`);
   for (const c of canjes) c.codigo = `CF-${String(c.id).padStart(5, "0")}`;
-  const enlace = req.session.enlace_recuperacion || null;
-  req.session.enlace_recuperacion = null;    // se muestra una sola vez
+  const pendiente = ENLACES_PENDIENTES.get(req.session.usuario_id);   // se muestra una sola vez
+  ENLACES_PENDIENTES.delete(req.session.usuario_id);
+  const enlace = pendiente && pendiente.expira > Date.now() ? { nombre: pendiente.nombre, url: pendiente.url } : null;
   res.render("admin.html", { servicios, barberos, usuarios, usuarios_servicios, servicio_barbero_ids, canjes, enlace });
 }));
 
@@ -638,6 +905,7 @@ function subirImagen(req, res, next) {
       flash(req, "No se pudo subir la imagen (máximo 5 MB).", "error");
       return res.redirect(RUTAS.admin + "#servicios");
     }
+    if (!csrfValido(req, req.body && req.body._csrf)) return res.status(403).send(MENSAJE_CSRF);
     next();
   });
 }
@@ -654,7 +922,7 @@ app.post(RUTAS.guardar_servicio, requiereRol("admin"), subirImagen, ah(async (re
     activo = f.activo !== undefined;
     tendencia = f.tendencia !== undefined;
     idsBarbero = idsFormulario(f.barberos);
-    if (!nombre || !Number.isInteger(precio) || !(precio > 0 && precio <= 10_000_000)
+    if (!nombre || nombre.length > 60 || descripcion.length > 255 || !Number.isInteger(precio) || !(precio > 0 && precio <= 10_000_000)
         || !Number.isInteger(duracion) || !(duracion >= 5 && duracion <= 600)) {
       throw new ErrorUsuario("Revisa nombre, precio y duración del servicio.");
     }
@@ -665,12 +933,14 @@ app.post(RUTAS.guardar_servicio, requiereRol("admin"), subirImagen, ah(async (re
     return res.redirect(RUTAS.admin + "#servicios");
   }
 
+  let imagenAnterior = null;
   try {
     await transaccion(async (con) => {
       let destino;
       if (servicioId) {
-        const [existe] = await con.query("SELECT id FROM servicio WHERE id = ?", [servicioId]);
+        const [existe] = await con.query("SELECT id, imagen FROM servicio WHERE id = ?", [servicioId]);
         if (!existe.length) throw new ErrorUsuario("No encontré ese servicio.");
+        imagenAnterior = existe[0].imagen;
         if (imagen) {
           await con.query(
             "UPDATE servicio SET nombre=?, precio=?, duracion_min=?, descripcion=?, imagen=?, activo=?, tendencia=? WHERE id=?",
@@ -705,8 +975,10 @@ app.post(RUTAS.guardar_servicio, requiereRol("admin"), subirImagen, ah(async (re
         if (!anteriores.has(b)) await con.query("INSERT INTO barbero_servicio (barbero_id, servicio_id) VALUES (?,?)", [b, destino]);
       }
     });
+    if (imagen && imagenAnterior && imagenAnterior !== imagen) borrarImagenSubida(imagenAnterior);   // la foto reemplazada ya no se usa
     flash(req, "Servicio guardado.", "success");
   } catch (e) {
+    if (imagen) borrarImagenSubida(imagen);   // no se guardó el servicio: no dejes la foto huérfana
     if (e instanceof ErrorUsuario) flash(req, e.message, "error");
     else if (esDuplicadoOReferencia(e)) flash(req, "No se pudo guardar: el nombre ya existe o hay citas que dependen de esta relación.", "error");
     else { console.error(e); flash(req, "No se pudo guardar el servicio.", "error"); }
@@ -725,17 +997,23 @@ app.post(RUTAS.guardar_barbero, requiereRol("admin"), ah(async (req, res) => {
   let barberoId, nombre, apellido, correo, telefono, especialidad, activo, idsServicio;
   try {
     barberoId = Number(f.id || 0);
+    f.clave = String(f.clave || "");
     const completo = (f.nombre || "").split(/\s+/).filter(Boolean).join(" ");
     const corte = completo.indexOf(" ");
     correo = (f.correo || "").trim().toLowerCase();
     if (corte < 0 || !correo) throw new ErrorUsuario("Escribe nombre, apellido y correo del barbero.");
     nombre = completo.slice(0, corte);
     apellido = completo.slice(corte + 1);
-    if (!barberoId && (f.clave || "").length < 8) throw new ErrorUsuario("La contraseña del nuevo barbero debe tener al menos 8 caracteres.");
-    if (barberoId && f.clave && f.clave.length < 8) throw new ErrorUsuario("La nueva contraseña debe tener al menos 8 caracteres.");
+    if (!CORREO_RE.test(correo) || correo.length > 150) throw new ErrorUsuario("Escribe un correo válido.");
+    if (nombre.length > 100 || apellido.length > 100) throw new ErrorUsuario("El nombre o el apellido es demasiado largo.");
+    if (!barberoId || f.clave) {
+      const errorClave = errorDeClave(f.clave);
+      if (errorClave) throw new ErrorUsuario(barberoId ? errorClave.replace("La contraseña", "La nueva contraseña") : errorClave);
+    }
     idsServicio = idsFormulario(f.servicios);
     telefono = (f.telefono || "").trim() || null;
     especialidad = (f.especialidad || "").trim() || null;
+    if ((telefono || "").length > 20 || (especialidad || "").length > 60) throw new ErrorUsuario("El teléfono o la especialidad es demasiado largo.");
     activo = f.activo !== undefined;
   } catch (e) {
     if (!(e instanceof ErrorUsuario)) throw e;
@@ -831,11 +1109,13 @@ app.post(RUTAS.enlace_recuperacion, requiereRol("admin"), ah(async (req, res) =>
         "INSERT INTO token_recuperacion (usuario_id, token_hash, expira) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 24 HOUR))",
         [id, hashToken(token)]);
     });
-    // Se guarda en la sesión para mostrarlo una sola vez en el panel (el token no se guarda en claro en la base de datos)
-    req.session.enlace_recuperacion = {
+    // URL_PUBLICA (ej. https://cortefino.up.railway.app) evita depender de la cabecera Host de la petición
+    const base = process.env.URL_PUBLICA ? process.env.URL_PUBLICA.replace(/\/+$/, "") : `${req.protocol}://${req.get("host")}`;
+    ENLACES_PENDIENTES.set(req.session.usuario_id, {
       nombre: `${usuario.nombre} ${usuario.apellido}`,
-      url: `${req.protocol}://${req.get("host")}${RUTAS.restablecer_contrasena}?token=${token}`,
-    };
+      url: `${base}${RUTAS.restablecer_contrasena}?token=${token}`,
+      expira: Date.now() + 5 * 60 * 1000,
+    });
   }
   res.redirect(RUTAS.admin + "#usuarios");
 }));
@@ -863,7 +1143,7 @@ app.post(RUTAS.editar_usuario, requiereRol("admin"), ah(async (req, res) => {
     if (!nombre || !apellido || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
       throw new ErrorUsuario("Escribe nombre, apellidos y un correo válido.");
     }
-    if (clave && clave.length < 8) throw new ErrorUsuario("La nueva contraseña debe tener al menos 8 caracteres.");
+    if (clave && errorDeClave(clave)) throw new ErrorUsuario(errorDeClave(clave).replace("La contraseña", "La nueva contraseña"));
     const hash = clave ? await bcrypt.hash(clave, 10) : null;
     const [r] = hash
       ? await transaccion((con) => con.query("UPDATE usuario SET nombre=?, apellido=?, correo=?, telefono=?, clave_hash=? WHERE id=?", [nombre, apellido, correo, telefono, hash, id]))
@@ -887,13 +1167,17 @@ app.post(RUTAS.estado_barbero, requiereRol("admin"), ah(async (req, res) => {
 // ---------- Eliminar (solo si no hay citas asociadas; si las hay, usa "Desactivar") ----------
 app.post(RUTAS.eliminar_servicio, requiereRol("admin"), ah(async (req, res) => {
   const id = Number(req.params.servicio_id);
+  let imagenBorrar = null;
   try {
     await transaccion(async (con) => {
       const [citas] = await con.query("SELECT 1 FROM cita WHERE servicio_id = ? LIMIT 1", [id]);
       if (citas.length) throw new ErrorUsuario("Este servicio tiene citas registradas y no se puede eliminar. Usa “Desactivar”.");
+      const [[previo]] = await con.query("SELECT imagen FROM servicio WHERE id = ?", [id]);
       const [r] = await con.query("DELETE FROM servicio WHERE id = ?", [id]);   // barbero_servicio se borra en cascada
       if (!r.affectedRows) throw new ErrorUsuario("No encontré ese servicio.");
+      imagenBorrar = previo && previo.imagen;
     });
+    borrarImagenSubida(imagenBorrar);
     flash(req, "Servicio eliminado.", "success");
   } catch (e) {
     if (e instanceof ErrorUsuario) flash(req, e.message, "error");
@@ -1005,6 +1289,111 @@ app.post(RUTAS.usar_canje, requiereRol("admin"), ah(async (req, res) => {
   res.redirect(RUTAS.admin + "#usuarios");
 }));
 
+// ---------- Notificaciones push (el barbero recibe el aviso aunque tenga la página cerrada) ----------
+// Solo se aceptan los servidores de push de los navegadores: así nadie hace que el servidor llame a una dirección cualquiera
+function endpointPushValido(endpoint) {
+  try {
+    const u = new URL(endpoint);
+    if (u.protocol !== "https:" || u.port) return false;
+    const h = u.hostname.toLowerCase();
+    return h === "fcm.googleapis.com" || h === "android.googleapis.com" || h === "updates.push.services.mozilla.com"
+      || h.endsWith(".push.services.mozilla.com") || h.endsWith(".notify.windows.com") || h.endsWith(".push.apple.com");
+  } catch (e) { return false; }
+}
+
+let CLAVE_PUSH = null;   // clave pública VAPID: la usa el navegador para suscribirse
+
+// Crea las tablas de push y las claves VAPID (se generan una sola vez y quedan guardadas en la base de datos).
+// Si prefieres ponerlas tú, define VAPID_PUBLIC y VAPID_PRIVATE en .env.
+async function prepararPush() {
+  await consultar("CREATE TABLE IF NOT EXISTS push_config (clave VARCHAR(40) PRIMARY KEY, valor TEXT NOT NULL)");
+  await consultar(
+    `CREATE TABLE IF NOT EXISTS push_suscripcion (
+       id         INT AUTO_INCREMENT PRIMARY KEY,
+       usuario_id INT NOT NULL,
+       endpoint   VARCHAR(512) NOT NULL,
+       p256dh     VARCHAR(255) NOT NULL,
+       auth       VARCHAR(255) NOT NULL,
+       creada     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       UNIQUE KEY uq_push_endpoint (endpoint),
+       CONSTRAINT fk_push_usuario FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE
+     )`);
+  let publica = process.env.VAPID_PUBLIC;
+  let privada = process.env.VAPID_PRIVATE;
+  if (!publica || !privada) {
+    const filas = await consultar("SELECT clave, valor FROM push_config WHERE clave IN ('vapid_public', 'vapid_private')");
+    const guardadas = Object.fromEntries(filas.map((f) => [f.clave, f.valor]));
+    if (guardadas.vapid_public && guardadas.vapid_private) {
+      publica = guardadas.vapid_public; privada = guardadas.vapid_private;
+    } else {
+      const nuevas = webpush.generateVAPIDKeys();
+      await consultar("REPLACE INTO push_config (clave, valor) VALUES ('vapid_public', ?), ('vapid_private', ?)", [nuevas.publicKey, nuevas.privateKey]);
+      publica = nuevas.publicKey; privada = nuevas.privateKey;
+    }
+  }
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:admin@cortefino.com", publica, privada);
+  CLAVE_PUSH = publica;
+}
+
+// El navegador pide esta clave para poder suscribirse
+app.get(RUTAS.push_clave, requiereRol("barbero"), (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!CLAVE_PUSH) return res.status(503).json({ error: "Las notificaciones no están disponibles en el servidor." });
+  res.json({ clave: CLAVE_PUSH });
+});
+
+// Guarda la suscripción del navegador del barbero (un barbero puede tener varios dispositivos)
+app.post(RUTAS.push_suscribir, requiereRol("barbero"), ah(async (req, res) => {
+  const s = req.body || {};
+  const claves = s.keys || {};
+  const valido = typeof s.endpoint === "string" && s.endpoint.length <= 512 && endpointPushValido(s.endpoint)
+    && typeof claves.p256dh === "string" && typeof claves.auth === "string";
+  if (!valido) return res.status(400).json({ error: "Suscripción no válida." });
+  await ejecutar(
+    `INSERT INTO push_suscripcion (usuario_id, endpoint, p256dh, auth) VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE usuario_id = VALUES(usuario_id), p256dh = VALUES(p256dh), auth = VALUES(auth)`,
+    [req.session.usuario_id, s.endpoint, claves.p256dh, claves.auth]);
+  res.json({ ok: true });
+}));
+
+app.post(RUTAS.push_cancelar, requiereRol("barbero"), ah(async (req, res) => {
+  await ejecutar("DELETE FROM push_suscripcion WHERE endpoint = ? AND usuario_id = ?",
+    [String((req.body || {}).endpoint || ""), req.session.usuario_id]);
+  res.json({ ok: true });
+}));
+
+// El service worker debe servirse desde la raíz para poder recibir avisos de toda la agenda
+app.get("/sw.js", (req, res) => {
+  res.set({ "Service-Worker-Allowed": "/", "Cache-Control": "no-cache", "Content-Type": "application/javascript; charset=utf-8" });
+  res.sendFile(path.join(__dirname, "static", "js", "sw-push.js"));
+});
+
+// Envía el aviso de una cita nueva a todos los dispositivos del barbero. Nunca debe romper el agendado.
+async function avisarCitaNueva(citaId) {
+  if (!CLAVE_PUSH) return;
+  const [c] = anotarDescuento(await consultar(`${SQL_AGENDA} WHERE v.cita_id = ?`, [citaId]));
+  if (!c) return;
+  const subs = await consultar("SELECT id, endpoint, p256dh, auth FROM push_suscripcion WHERE usuario_id = ?", [c.barbero_usuario_id]);
+  if (!subs.length) return;
+  const cuando = new Intl.DateTimeFormat("es-CO", {
+    timeZone: ZONA, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true,
+  }).format(new Date(c.inicio));
+  const carga = JSON.stringify({
+    id: c.cita_id,
+    titulo: "🔔 Nueva cita en Corte Fino",
+    cuerpo: `${c.cliente} ${c.cliente_apellido} · ${c.servicio} · ${cuando}${c.codigo ? " · con descuento" : ""}`,
+    url: RUTAS.agenda_barbero,
+  });
+  await Promise.all(subs.map(async (s) => {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, carga, { TTL: 3600, urgency: "high" });
+    } catch (e) {
+      if (e.statusCode === 404 || e.statusCode === 410) await ejecutar("DELETE FROM push_suscripcion WHERE id = ?", [s.id]);   // dispositivo que ya no existe
+      else console.error("No pude enviar la notificación push:", e.statusCode || e.message);
+    }
+  }));
+}
+
 // Primer despliegue: si no existe ningún administrador y hay una variable ADMIN_CLAVE, crea al admin.
 // Úsalo cuando no puedes ejecutar "npm run inicializar" (por ejemplo en Railway). Después BORRA la variable ADMIN_CLAVE.
 async function crearAdminSiFalta() {
@@ -1033,7 +1422,8 @@ if (require.main === module) {
   crearTablasSiFaltan(pool)               // si la base está vacía (primer despliegue), crea las tablas
     .then(() => migrarPuntos())
     .then(() => crearAdminSiFalta())
-    .catch((e) => console.error("No pude preparar la base de datos para los puntos:", e.message))
+    .then(() => prepararPush().catch((e) => console.error("Notificaciones push desactivadas:", e.message)))
+    .catch((e) => { console.error("No pude preparar la base de datos:", e.message); process.exit(1); })
     .then(() => app.listen(puerto, () => console.log(`Corte Fino en http://localhost:${puerto}`)));
 }
 

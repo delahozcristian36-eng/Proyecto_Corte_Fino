@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Panel del barbero de Corte Fino: tus citas del día.">
+  <meta name="description" content="Panel del barbero de Corte Fino: tu calendario de citas del mes.">
   <title>Agenda del barbero | Corte Fino</title>
 
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23b8975a%27 stroke-width=%271.6%27 stroke-linecap=%27round%27%3E%3Ccircle cx=%276%27 cy=%276%27 r=%272.5%27/%3E%3Ccircle cx=%276%27 cy=%2718%27 r=%272.5%27/%3E%3Cpath d=%27M8 7.5L20 17M8 16.5L20 7%27/%3E%3C/svg%3E">
@@ -56,6 +56,12 @@
               <span class="estado estado-{{ c.estado }}">{{ c.estado|capitalize }}</span>
             </div>
             <p class="cita-detalle">{{ c.servicio }}, {{ c.duracion_min }} min · Cobrar ${{ c.precio_cobrado|pesos }}</p>
+            {% if c.codigo %}
+            <p class="cita-descuento">
+              <strong>Descuento por puntos</strong> · código {{ c.codigo }}
+              <span>Precio normal ${{ c.precio_lista|pesos }} − ${{ c.descuento|pesos }} de descuento</span>
+            </p>
+            {% endif %}
             {% if c.telefono %}<p class="cita-detalle">Teléfono {{ c.telefono }}</p>{% endif %}
             {% if c.estado == 'cancelada' %}<p class="cita-detalle">Cancelada por {{ 'el cliente' if c.cancelada_por == 'cliente' else 'la barbería' }}</p>{% endif %}
             {% if c.estado == 'confirmada' %}
@@ -71,12 +77,13 @@
             {% endif %}
           </article>
 {% endmacro %}
-  <main id="contenido" class="agenda">
+  <main id="contenido" class="agenda" data-ultima-cita="{{ ultima_cita_id }}" data-url-nuevas="/agenda/nuevas">
     <div class="agenda-cabecera">
       <p class="hero-etiqueta">Panel del barbero</p>
       <h1 class="agenda-titulo">Mi agenda</h1>
       <p class="agenda-intro">
-        Tus citas programadas para el día. Al marcar una cita como completada,
+        Todo el mes en un solo vistazo. Los días con citas aparecen resaltados: toca uno para ver
+        la hora, el servicio y si la cita lleva descuento. Al marcar una cita como completada,
         el cliente recibe {{ puntos_cfg.por_cita }} puntos de fidelidad.
       </p>
     </div>
@@ -87,14 +94,16 @@
 
     <div class="panel">
       <div class="barra-dia">
-        <p class="dia-actual">{{ dia }}</p>
+        <p class="dia-actual">{{ "Todas mis citas" if vista == 'todas' else mes_titulo }}</p>
         <p class="barbero-activo">Barbero: <strong>{{ barbero }}</strong></p>
       </div>
 
       <p class="vistas">
-        <a class="accion{% if vista != 'todas' %} accion-principal{% endif %}" href="/agenda">Por día</a>
+        <a class="accion{% if vista != 'todas' %} accion-principal{% endif %}" href="/agenda">Calendario</a>
         <a class="accion{% if vista == 'todas' %} accion-principal{% endif %}" href="/agenda?vista=todas">Todas mis citas</a>
+        <button type="button" class="accion boton-sonido" id="boton-sonido" aria-pressed="false">🔕 Activar avisos de citas</button>
       </p>
+      <p class="estado-avisos" id="estado-avisos" role="status"></p>
 
       {% if vista == 'todas' %}
       {% for d in dias %}
@@ -103,7 +112,7 @@
         <ol class="horario">
           {% for c in d.citas %}
           <li class="franja">
-            <span class="franja-hora">{{ c.inicio|hora }}</span>
+            <span class="franja-hora">{{ c.inicio|hora12 }}</span>
             {{ tarjeta(c, puntos_cfg.por_cita) }}
           </li>
           {% endfor %}
@@ -113,37 +122,84 @@
       <p class="sin-citas">No tienes citas próximas.</p>
       {% endfor %}
       {% else %}
+
       <form class="selector-dia" action="/agenda" method="get">
-        <a class="accion" href="/agenda?fecha={{ dia_anterior }}">← Día anterior</a>
-        <input type="date" name="fecha" value="{{ fecha }}" aria-label="Elegir fecha">
-        <button class="accion" type="submit">Ir</button>
-        {% if not es_hoy %}<a class="accion" href="/agenda">Hoy</a>{% endif %}
-        <a class="accion" href="/agenda?fecha={{ dia_siguiente }}">Día siguiente →</a>
+        <a class="accion" href="/agenda?mes={{ mes_anterior }}">← Mes anterior</a>
+        {% if not es_mes_actual %}<a class="accion" href="/agenda">Hoy</a>{% endif %}
+        <a class="accion" href="/agenda?mes={{ mes_siguiente }}">Mes siguiente →</a>
       </form>
 
       <ul class="resumen">
-        <li class="resumen-item"><span class="resumen-valor">{{ total }}</span><span class="resumen-etiqueta">Citas del día</span></li>
+        <li class="resumen-item"><span class="resumen-valor">{{ total }}</span><span class="resumen-etiqueta">Citas del mes</span></li>
         <li class="resumen-item"><span class="resumen-valor">{{ completadas }}</span><span class="resumen-etiqueta">Completadas</span></li>
         <li class="resumen-item"><span class="resumen-valor">{{ por_atender }}</span><span class="resumen-etiqueta">Por atender</span></li>
-        <li class="resumen-item"><span class="resumen-valor">{{ proxima.inicio|hora if proxima else '—' }}</span><span class="resumen-etiqueta">Próxima cita</span></li>
+        <li class="resumen-item"><span class="resumen-valor resumen-valor-chico">{% if proxima %}{{ proxima.inicio|fecha }} · {{ proxima.inicio|hora12 }}{% else %}—{% endif %}</span><span class="resumen-etiqueta">Próxima cita</span></li>
       </ul>
 
-      {% if citas %}
-      <ol class="horario">
-        {% for c in citas %}
-        <li class="franja">
-          <span class="franja-hora">{{ c.inicio|hora }}</span>
-          {{ tarjeta(c, puntos_cfg.por_cita) }}
-        </li>
+      <div class="calendario" role="grid" aria-label="Calendario de {{ mes_titulo }}">
+        <div class="cal-semana cal-encabezado" role="row">
+          {% for nombre, corto in [('Lunes','L'),('Martes','M'),('Miércoles','X'),('Jueves','J'),('Viernes','V'),('Sábado','S'),('Domingo','D')] %}
+          <div class="cal-dia-nombre" role="columnheader"><span class="largo">{{ nombre }}</span><span class="corto" aria-hidden="true">{{ corto }}</span></div>
+          {% endfor %}
+        </div>
+        {% for semana in semanas %}
+        <div class="cal-semana" role="row">
+          {% for d in semana %}
+          {% if d.citas|length %}
+          <button type="button" role="gridcell"
+                  class="cal-celda cal-con-citas cal-{{ d.estado }}{% if not d.en_mes %} cal-fuera{% endif %}{% if d.es_hoy %} cal-hoy{% endif %}"
+                  data-dialogo="dia-{{ d.clave }}"
+                  aria-label="{{ d.titulo }}: {{ d.citas|length }} {{ 'cita' if d.citas|length == 1 else 'citas' }}{% if d.con_descuento %}, con descuento{% endif %}">
+            <span class="cal-numero">{{ d.numero }}</span>
+            <span class="cal-cuenta">{{ d.citas|length }}</span>
+            <span class="cal-lista">
+              {% for c in d.citas %}{% if loop.index <= 2 %}
+              <span class="cal-chip cal-chip-{{ c.estado }}">{{ c.inicio|hora12 }} · {{ c.servicio }}{% if c.codigo and c.estado != 'cancelada' %} <b class="cal-desc" title="Con descuento">%</b>{% endif %}</span>
+              {% endif %}{% endfor %}
+              {% if d.citas|length > 2 %}<span class="cal-mas">+{{ d.citas|length - 2 }} más</span>{% endif %}
+            </span>
+            {% if d.con_descuento %}<span class="cal-marca-desc" aria-hidden="true">%</span>{% endif %}
+          </button>
+          {% else %}
+          <div role="gridcell" class="cal-celda{% if not d.en_mes %} cal-fuera{% endif %}{% if d.es_hoy %} cal-hoy{% endif %}">
+            <span class="cal-numero">{{ d.numero }}</span>
+          </div>
+          {% endif %}
+          {% endfor %}
+        </div>
         {% endfor %}
-      </ol>
-      {% else %}
-      <p class="sin-citas">No tienes citas {{ "para hoy" if es_hoy else "este día" }}.</p>
-      {% endif %}
+      </div>
+
+      <p class="cal-leyenda">
+        <span><i class="ley ley-confirmada"></i>Por atender</span>
+        <span><i class="ley ley-completada"></i>Completada</span>
+        <span><i class="ley ley-cancelada"></i>Cancelada</span>
+        <span><b class="cal-desc">%</b> Cita con código de descuento</span>
+      </p>
+
+      {% for semana in semanas %}{% for d in semana %}{% if d.citas|length %}
+      <dialog class="dia-dialogo" id="dia-{{ d.clave }}" aria-labelledby="titulo-{{ d.clave }}">
+        <div class="dia-dialogo-cabecera">
+          <h2 id="titulo-{{ d.clave }}">{{ d.titulo }}{% if d.es_hoy %} · Hoy{% endif %}
+            <small>{{ d.citas|length }} {{ 'cita' if d.citas|length == 1 else 'citas' }}</small></h2>
+          <button type="button" class="accion" data-cerrar>Cerrar</button>
+        </div>
+        <ol class="horario">
+          {% for c in d.citas %}
+          <li class="franja">
+            <span class="franja-hora">{{ c.inicio|hora12 }}</span>
+            {{ tarjeta(c, puntos_cfg.por_cita) }}
+          </li>
+          {% endfor %}
+        </ol>
+      </dialog>
+      {% endif %}{% endfor %}{% endfor %}
       {% endif %}
     </div>
   </main>
 
   <script src="{{ url_for('static', filename='js/site.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/agenda-calendario.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/agenda-avisos.js') }}" defer></script>
 </body>
 </html>

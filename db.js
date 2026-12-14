@@ -4,6 +4,7 @@ const mysql = require("mysql2/promise");
 
 const pool = mysql.createPool({
   // DB_* es lo que usas en tu computador (.env); MYSQL* son las variables que entrega Railway.
+  allowPublicKeyRetrieval: true,
   host: process.env.DB_HOST || process.env.MYSQLHOST || "localhost",
   port: Number(process.env.DB_PORT || process.env.MYSQLPORT || 3306),
   user: process.env.DB_USER || process.env.MYSQLUSER || "root",

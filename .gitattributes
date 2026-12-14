@@ -1,0 +1,6 @@
+# Evita que los saltos de línea de Windows (CRLF) aparezcan como cambios en todo el archivo
+* text=auto
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.webp binary

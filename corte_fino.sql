@@ -58,6 +58,7 @@ CREATE TABLE servicio (
     imagen       VARCHAR(255),
     descripcion  VARCHAR(255),
     activo       BOOLEAN       NOT NULL DEFAULT TRUE,     -- "Disponible para reservar"
+    tendencia    BOOLEAN       NOT NULL DEFAULT FALSE,    -- sale en el carrusel de la portada
 
     CONSTRAINT chk_servicio_duracion CHECK (duracion_min > 0),
     CONSTRAINT chk_servicio_precio   CHECK (precio >= 0)
@@ -89,6 +90,7 @@ CREATE TABLE cita (
     cancelada_por     VARCHAR(10),
     fecha_cancelacion DATETIME,
     fecha_creacion    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    oculta_agenda     BOOLEAN       NOT NULL DEFAULT FALSE,  -- el barbero la quitó de su agenda (no se borra)
 
     FOREIGN KEY (cliente_id) REFERENCES usuario(id),
     -- El barbero tiene que ofrecer ese servicio
@@ -131,9 +133,11 @@ CREATE TABLE movimiento_puntos (
     fecha      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     motivo     VARCHAR(120),                                  -- 'Canje' o el motivo de un ajuste manual del admin
     usado_en   DATETIME,                                      -- canjes: cuándo se usó el código
+    cita_descuento_id INT NULL,                               -- canjes: cita en la que se aplicó el descuento
 
     FOREIGN KEY (cliente_id) REFERENCES usuario(id) ON DELETE CASCADE,
     FOREIGN KEY (cita_id)    REFERENCES cita(id),
+    FOREIGN KEY (cita_descuento_id) REFERENCES cita(id) ON DELETE SET NULL,
     CONSTRAINT chk_puntos_distinto_cero CHECK (puntos <> 0)
 );
 
@@ -162,6 +166,25 @@ CREATE TABLE token_recuperacion (
     usado      BOOLEAN     NOT NULL DEFAULT FALSE,
 
     FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE
+);
+
+-- ---------------------------------------------------------------------
+-- NOTIFICACIONES PUSH del barbero (la app también las crea si faltan)
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS push_config (
+    clave VARCHAR(40) PRIMARY KEY,
+    valor TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS push_suscripcion (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    usuario_id INT NOT NULL,
+    endpoint   VARCHAR(512) NOT NULL,
+    p256dh     VARCHAR(255) NOT NULL,
+    auth       VARCHAR(255) NOT NULL,
+    creada     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_push_endpoint (endpoint),
+    CONSTRAINT fk_push_usuario FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE
 );
 
 -- =====================================================================
@@ -259,6 +282,11 @@ BEGIN
     SELECT id INTO v_barbero FROM barbero WHERE id = p_barbero_id AND activo FOR UPDATE;
     IF v_barbero IS NULL THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ese barbero no está disponible.';
+    END IF;
+
+    -- Antifraude de puntos: un barbero no puede reservarse citas a sí mismo
+    IF EXISTS (SELECT 1 FROM barbero WHERE id = p_barbero_id AND usuario_id = p_cliente_id) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'No puedes reservar una cita contigo mismo.';
     END IF;
 
     IF NOT EXISTS (SELECT 1 FROM barbero_servicio

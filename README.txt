@@ -10,7 +10,7 @@ PUESTA EN MARCHA
 2. Crea la base de datos y las tablas (te pedirá la contraseña de root):
        mysql --default-character-set=utf8mb4 -u root -p < corte_fino.sql
    Si usas MySQL Workbench: abre corte_fino.sql y ejecútalo completo (rayo).
-3. Copia .env.example como .env y completa DB_PASSWORD y SECRET_KEY.
+3. Copia .env.example como .env y completa DB_PASSWORD y SECRET_KEY (mínimo 32 caracteres).
    Clave secreta:  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    No subas .env a Git.
 4. Crea el administrador y los barberos de ejemplo:
@@ -22,6 +22,7 @@ PUESTA EN MARCHA
    (Para desarrollo, que se reinicie sola al guardar:  npm run dev)
 
 SI OLVIDAS LA CLAVE DEL ADMIN
+   npm run reset-clave                  (genera una clave aleatoria)
    npm run reset-clave -- NuevaClave123
 
 ESTRUCTURA
@@ -47,5 +48,15 @@ BASE DE DATOS (corte_fino.sql)
 NOTAS
 - Las contraseñas se guardan con bcrypt. Los usuarios creados con la versión Flask
   (hash de Werkzeug) NO sirven aquí: vuelve a crearlos con npm run inicializar.
-- Para uso real: usa un usuario de MySQL propio (no root) con los roles del .sql,
-  revisa los textos legales y publica con HTTPS (define NODE_ENV=production).
+- Para uso real: usa un usuario de MySQL propio (no root), revisa los textos legales y publica con
+  HTTPS (define NODE_ENV=production y URL_PUBLICA). Usuario de ejemplo (la app necesita crear/alterar
+  tablas al iniciar, por eso los permisos son sobre toda la base y no solo SELECT/INSERT):
+       CREATE USER 'cortefino_app'@'localhost' IDENTIFIED BY 'UNA_CLAVE_LARGA';
+       GRANT ALL PRIVILEGES ON corte_fino.* TO 'cortefino_app'@'localhost';
+
+SEGURIDAD (qué hace la app)
+- Formularios con token CSRF, límite de intentos en login/registro/restablecer/agendar,
+  cabeceras de seguridad (helmet + CSP) y sesión de 7 días que se cierra al cambiar la contraseña.
+- Reglas de puntos: un barbero no puede reservarse a sí mismo ni completar citas futuras;
+  cada cliente puede tener como máximo 3 citas pendientes (variable MAX_CITAS_ACTIVAS).
+- Las fotos subidas desde el panel NO van a Git: en Railway usa un Volume (CARPETA_IMAGENES).
